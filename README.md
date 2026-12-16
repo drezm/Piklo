@@ -11,30 +11,32 @@
   <a href="https://github.com/drezm/Piklo/releases">Release notes</a> &nbsp; · &nbsp;
   <a href="#getting-started">Getting started</a> &nbsp; · &nbsp;
   <a href="#keyboard-shortcuts">Shortcuts</a> &nbsp; · &nbsp;
-  <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp;
   <a href="docs/README.ru.md">Руководство на русском</a>
 </p>
 
 **Piklo** lets you capture a region, mark up a detail, and copy the result without leaving the screen you're working on. Reopen a screenshot from history to move an arrow, fix a label, or adjust a magnifier. For motion, record a short GIF or a video with audio.
 
+## Getting started
+
+**[Download Piklo-x64.zip for Windows 10 or 11](https://github.com/drezm/Piklo/releases/latest/download/Piklo-x64.zip)**
+
+1. In File Explorer, right-click `Piklo-x64.zip` and choose **Extract All**.
+2. Open the extracted `Piklo` folder and double-click **`Piklo.exe`**. Keep the other files beside it.
+3. Press **Ctrl + Alt + 1**, drag to select a region, then press **Ctrl + C** to copy it.
+
+Piklo runs without an installer, terminal, Git, Node.js, or npm. If the folder has no `Piklo.exe`, check the archive name. GitHub’s **Code → Download ZIP** and **Source code** links contain only the project files.
+
+The interface is in Russian. Version 0.3.0 is unsigned and has not yet been tested on a physical Windows PC.
+
 <p align="center">
   <img src="docs/images/annotate.png" width="100%" alt="Piklo's capture overlay with a magnifier and annotation tools on a sample screen">
   <br>
-  <sub>The capture overlay with sample data. The current interface is in Russian.</sub>
+  <sub>Press L to magnify a detail or A to draw an arrow.</sub>
 </p>
 
-## Getting started
-
-Version 0.3.0 is the first public release. The Windows executable is unsigned and has not yet been tested on a physical Windows PC.
-
-1. Download [Piklo-x64.zip](https://github.com/drezm/Piklo/releases/latest/download/Piklo-x64.zip) and extract the entire archive into a writable folder.
-2. Launch `Piklo.exe`. Keep the accompanying folders and files beside it.
-3. Press **Ctrl + Alt + 1** and drag to select a region on the monitor under your pointer.
-4. Press **L** to magnify a detail or **A** to draw an arrow. Press **Ctrl + C** to copy the result.
+## Capture and edit
 
 Piklo stays in the system tray. Right-click its icon to open settings, review capture history, or quit.
-
-## Capture and edit
 
 | Task | Tools |
 | --- | --- |
@@ -74,19 +76,9 @@ Change capture shortcuts in **Настройки → Сочетания клав
 
 History is local and defaults to 30 days. Save files outside history to keep them longer. Translation and cloud uploads are optional. Piklo checks [GitHub Releases](https://github.com/drezm/Piklo/releases) at startup and every six hours. Disable automatic checks under **Настройки → О программе**. Compatible updates require a verified package signature and your confirmation before installation.
 
-## Build from source
+## For developers
 
-The packaging script targets Windows x64. The tested build environment is macOS with Node.js 22, npm, curl, zip, unzip, FFmpeg, and ffprobe.
-
-```sh
-git clone https://github.com/drezm/Piklo.git
-cd Piklo
-npm ci --ignore-scripts
-npm test
-npm run build -- --zip
-```
-
-The build downloads the Windows Electron and FFmpeg binaries, checks their SHA-256 hashes, and produces `dist/Piklo-x64.zip`. For the optional renderer tests, set `CHROMIUM` to a local Chromium executable and run `node tests/ui.cjs` after building. These tests use simulated desktop input and media.
+[Build and test Piklo from source on macOS](docs/BUILD.md)
 
 ## Credits and license
 
