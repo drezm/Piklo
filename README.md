@@ -7,6 +7,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/drezm/Piklo/releases/latest/download/Piklo-x64.zip"><strong>Download for Windows</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/drezm/Piklo/releases">Release notes</a> &nbsp; · &nbsp;
   <a href="#getting-started">Getting started</a> &nbsp; · &nbsp;
   <a href="#keyboard-shortcuts">Shortcuts</a> &nbsp; · &nbsp;
   <a href="#build-from-source">Build from source</a> &nbsp; · &nbsp;
@@ -23,9 +25,9 @@
 
 ## Getting started
 
-Piklo is in preview. Version 0.3.0 is unsigned and has not yet been tested on a physical Windows PC.
+Version 0.3.0 is the first public release. The Windows executable is unsigned and has not yet been tested on a physical Windows PC.
 
-1. Extract the complete `Piklo-x64.zip` portable build into a writable folder. You can [build the archive locally](#build-from-source).
+1. Download [Piklo-x64.zip](https://github.com/drezm/Piklo/releases/latest/download/Piklo-x64.zip) and extract the entire archive into a writable folder.
 2. Launch `Piklo.exe`. Keep the accompanying folders and files beside it.
 3. Press **Ctrl + Alt + 1** and drag to select a region on the monitor under your pointer.
 4. Press **L** to magnify a detail or **A** to draw an arrow. Press **Ctrl + C** to copy the result.
@@ -70,7 +72,7 @@ Change capture shortcuts in **Настройки → Сочетания клав
 > [!IMPORTANT]
 > Editable history saves the original pixels under blurred and pixelated areas on your computer. The clipboard and exported PNG contain the flattened result. To stop saving new originals, disable **Настройки → Снимки → Редактировать слои в истории**.
 
-History is local and defaults to 30 days. Save files outside history to keep them longer. Translation and cloud uploads are optional. The update checker contacts GitHub only when a repository is configured. Compatible updates require a verified package signature and your confirmation before installation.
+History is local and defaults to 30 days. Save files outside history to keep them longer. Translation and cloud uploads are optional. Piklo checks [GitHub Releases](https://github.com/drezm/Piklo/releases) at startup and every six hours. Disable automatic checks under **Настройки → О программе**. Compatible updates require a verified package signature and your confirmation before installation.
 
 ## Build from source
 
@@ -90,4 +92,4 @@ The build downloads the Windows Electron and FFmpeg binaries, checks their SHA-2
 
 Piklo is an independent Windows application inspired by [Capso](https://github.com/lzhgus/Capso) by lzhgus. It uses Electron, Lucide, PDF.js, pdf-lib, and FFmpeg.
 
-The application source is available under the [MIT License](LICENSE). Bundled third-party software retains its respective licenses. The Windows distribution includes the GPLv3 license and build information for FFmpeg.
+The application source is available under the [MIT License](LICENSE). Bundled third-party software retains its respective licenses. The Windows distribution includes the GPLv3 license and build information for [FFmpeg](https://github.com/FFmpeg/FFmpeg/commit/74e4393595).

@@ -37,7 +37,8 @@ async function build(){
  for(const name of ['LICENSE','README.txt'])fs.renameSync(path.join(target,name),path.join(target,'FFmpeg-'+name))
  for(const name of ['main.cjs','preload.cjs','services.cjs','updates.cjs','channel.json','package.json','ocr.ps1','assets','ui'])cp(name,path.join(target,name))
  cp('LICENSE',path.join(out,'Capso-LICENSE.txt'))
- if(fs.existsSync('docs/README.ru.md'))cp('docs/README.ru.md',path.join(out,'README.txt'))
+ const manual=fs.readFileSync('docs/README.ru.md','utf8').replace('[English](../README.md)','https://github.com/drezm/Piklo#readme')
+ fs.writeFileSync(path.join(out,'README.txt'),manual)
  console.log('Built',out)
  if(process.argv.includes('--zip'))run('zip',['-q','-r','-1','Piklo-x64.zip','Piklo'],{cwd:'dist'})
 }
