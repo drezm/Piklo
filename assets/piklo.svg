@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+ <defs>
+  <linearGradient id="ink" x1="0" y1="0" x2=".7" y2="1">
+   <stop stop-color="#393251"/><stop offset=".56" stop-color="#201933"/><stop offset="1" stop-color="#110f1c"/>
+  </linearGradient>
+  <linearGradient id="lime" x1=".35" y1="0" x2=".65" y2="1">
+   <stop stop-color="#edff91"/><stop offset=".46" stop-color="#c4ff49"/><stop offset="1" stop-color="#8df630"/>
+  </linearGradient>
+ </defs>
+ <rect x="3" y="3" width="250" height="250" rx="65" fill="url(#ink)" stroke="#4a435b" stroke-width="3"/>
+ <g transform="rotate(-9 128 128)">
+  <path d="M96 56 H82 Q49 56 49 89 V106 M49 150 V167 Q49 200 82 200 H96 M160 200 H174 Q207 200 207 167 V150" fill="none" stroke="url(#lime)" stroke-width="23" stroke-linecap="round"/>
+  <rect x="88" y="99" width="27" height="58" rx="13.5" fill="url(#lime)"/>
+  <rect x="142" y="99" width="27" height="58" rx="13.5" fill="url(#lime)"/>
+ </g>
+ <path d="M186 20 Q190 20 192 29 C197 49 202 54 222 59 Q231 61 231 65 Q231 69 222 71 C202 76 197 81 192 101 Q190 110 186 110 Q182 110 180 101 C175 81 170 76 150 71 Q141 69 141 65 Q141 61 150 59 C170 54 175 49 180 29 Q182 20 186 20" fill="#fcfaff"/>
+</svg>

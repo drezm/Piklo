@@ -1,0 +1,14 @@
+node_modules/
+.runtime/
+dist/
+ui/vendor/
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.log
+*.exe
+*.zip

@@ -1,0 +1,22 @@
+{
+  "name": "piklo",
+  "productName": "Piklo",
+  "version": "0.3.0",
+  "private": true,
+  "license": "MIT",
+  "main": "main.cjs",
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "build": "node build.cjs"
+  },
+  "dependencies": {
+    "@electron/get": "^3.1.0",
+    "lucide": "^0.468.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
+    "playwright-core": "^1.56.1",
+    "png-to-ico": "^2.1.8",
+    "pngjs": "^7.0.0",
+    "resedit": "^2.0.3"
+  }
+}
