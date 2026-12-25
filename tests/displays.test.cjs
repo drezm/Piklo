@@ -25,7 +25,7 @@ function setup(other=left,allowPrewarm=false){
   constructor(options){
    super()
    const {x,y,width,height}=options
-   this.bounds={x,y,width,height}
+   this.setBounds({x,y,width,height})
    this.options=options
    this.webContents=Object.assign(new EventEmitter(),{id:state.windows.push(this),setWindowOpenHandler(){}})
   }
@@ -45,7 +45,7 @@ function setup(other=left,allowPrewarm=false){
   isDestroyed(){return !!this.dead}
   destroy(){this.dead=true;this.emit('closed')}
   getContentBounds(){return this.bounds}
-  setBounds(bounds){this.bounds={...bounds}}
+  setBounds(bounds){this.bounds={...(state.adjustBounds?.(bounds)||bounds)}}
   async loadFile(){}
  }
  const at=({x,y})=>state.displays.find(({bounds:b})=>x>=b.x&&x<b.x+b.width&&y>=b.y&&y<b.y+b.height)
@@ -168,19 +168,49 @@ test('invalidate a cached window when only DPI changes, then use the new scale',
  assert.equal(app.focused,win)
 })
 
-test('never reveal a resized, moved or disconnected overlay between IPC initialization and first paint',async()=>{
- for(const change of ['resize','move','unplug']){
+test('a clamped overlay can display its own full frame within the monitor work area',async()=>{
+ const app=setup(right)
+ app.displays.unshift(left)
+ app.adjustBounds=bounds=>bounds.x===right.bounds.x?right.workArea:bounds
+ await app.hotkey()
+ const secondary=overlay(app,right)
+ assert.equal((await app.invoke(secondary,'init')).data.src,'frame-3')
+ await paint(app)
+ assert.equal(app.shown.length,3)
+ assert.deepEqual(secondary.getContentBounds(),right.workArea)
+ assert.deepEqual(app.errors,[])
+})
+
+test('repair a resized or moved overlay before revealing it',async()=>{
+ for(const change of ['resize','move']){
   const app=setup()
-  const {win}=app.prepare(primary)
   await app.hotkey()
+  const win=overlay(app,primary)
+  await app.invoke(win,'init')
+  if(change==='resize')win.bounds.width*=1.5
+  else win.bounds={...left.bounds}
+  await paint(app)
+  assert.deepEqual(win.getContentBounds(),primary.bounds)
+  assert.ok(app.shown.includes(win))
+  assert.deepEqual(app.errors,[])
+ }
+})
+
+test('never show a disconnected or incorrectly placed overlay',async()=>{
+ for(const change of ['unplug','move']){
+  const app=setup()
+  await app.hotkey()
+  const win=overlay(app,primary)
   await app.invoke(win,'init')
   if(change==='unplug')app.displays=[left]
-  if(change==='resize')win.bounds.width*=1.5
-  if(change==='move')win.bounds={...left.bounds}
+  else{
+   win.bounds={...left.bounds}
+   win.setBounds=()=>{}
+  }
   await paint(app)
   assert.ok(app.windows.every(window=>window.isDestroyed()))
   assert.deepEqual(app.shown,[])
-  assert.equal(app.errors.length,1)
+  assert.match(app.errors[0],change==='unplug'?/Изменились параметры экрана/:/Не удалось разместить окно/)
  }
 })
 

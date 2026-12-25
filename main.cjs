@@ -34,6 +34,7 @@ const sameRect=(a,b,tolerance=0)=>['x','y','width','height'].every(k=>Math.abs(a
 const sameDisplay=(a,b)=>a.id===b.id&&a.scaleFactor===b.scaleFactor&&a.rotation===b.rotation&&sameRect(a.bounds,b.bounds)
 const currentDisplay=d=>screen.getAllDisplays().some(other=>sameDisplay(d,other))
 const changedDisplay=()=>Error('Изменились параметры экрана. Повторите снимок.')
+const overlayPlacementError=()=>Error('Не удалось разместить окно захвата на одном из экранов.')
 function filename(id){
  if(!/^\d{13}-[a-f0-9]{10}\.(png|gif|mp4|webm)$/.test(id))throw Error('Некорректный файл')
  return path.join(lib,id)
@@ -213,6 +214,23 @@ function fitsDisplay(win,display){
  // Windows can round fractional DPI coordinates by one logical pixel.
  return sameRect(rect,display.bounds,1)&&screen.getDisplayMatching(rect).id===display.id
 }
+function placeOverlay(win,display){
+ if(fitsDisplay(win,display))return true
+ win.setBounds(display.bounds)
+ if(fitsDisplay(win,display))return true
+
+ // Some Windows configurations constrain a frameless window to the work area.
+ // The renderer maps its actual viewport to the original frame independently of DPI.
+ const {workArea,bounds}=display
+ if(!sameRect(win.getContentBounds(),workArea,1))win.setBounds(workArea)
+ const rect=win.getContentBounds()
+ return fitsDisplay(win,display)||(
+  screen.getDisplayMatching(rect).id===display.id&&
+  rect.width>=workArea.width-1&&rect.height>=workArea.height-1&&
+  rect.x>=bounds.x-1&&rect.y>=bounds.y-1&&
+  rect.x+rect.width<=bounds.x+bounds.width+1&&rect.y+rect.height<=bounds.y+bounds.height+1
+ )
+}
 async function takeFrame(d){
  const image=(await source(d)).thumbnail
  if(image.isEmpty())throw Error('Нет изображения с экрана.')
@@ -252,7 +270,6 @@ async function start(mode='area',d=monitor()){
     for(const [index,display] of displays.entries()){
      const v=prepare(display)
      group.views.push(v)
-     if(!fitsDisplay(v.win,display))throw changedDisplay()
      Object.assign(v,{data:{...frames[index],mode},group,idle:false})
     }
     for(const v of group.views)v.activate()
@@ -515,8 +532,11 @@ async function handle(v,cmd,p){
   if(v.painted)break
   v.data={};v.painted=true
   if(!group.views.every(item=>item.painted))break
-  if(group.views.some(item=>!currentDisplay(item.display)||!fitsDisplay(item.win,item.display))){
+  if(group.views.some(item=>!currentDisplay(item.display))){
    endCapture(group,true);error(changedDisplay());break
+  }
+  if(group.views.some(item=>!placeOverlay(item.win,item.display))){
+   endCapture(group,true);error(overlayPlacementError());break
   }
   const active=group.views.find(item=>item.display.id===group.display.id)||group.views[0]
   for(const item of group.views)if(item!==active)item.win.showInactive()
