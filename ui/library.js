@@ -134,8 +134,8 @@ async function ocr(){
 }
 function qualityOptions(){return options([[0,'Максимум'],[1,'Соцсети'],[2,'Веб']],cfg.quality)}
 function settings(){
- const tabs=[['general','settings-2','Основные'],['capture','scan','Снимки'],['record','video','Запись'],['keys','keyboard','Сочетания клавиш'],['ocr','scan-text','Текст и перевод'],['cloud','cloud','Облако'],['about','info','О программе']]
- const state={...cfg,shortcuts:{...cfg.shortcuts}}
+ const tabs=[['general','settings-2','Основные'],['capture','scan','Снимки'],['navigation','panel-top','Панель захвата'],['record','video','Запись'],['keys','keyboard','Сочетания клавиш'],['ocr','scan-text','Текст и перевод'],['cloud','cloud','Облако'],['about','info','О программе']]
+ const state={...cfg,hiddenPanelActions:[...(cfg.hiddenPanelActions||[])],shortcuts:{...cfg.shortcuts}}
  main.innerHTML=head('Настройки')+'<div class="layout"><aside>'+tabs.map(t=>btn(...t,t[2])).join('')+'</aside><section></section></div><div class="toolbar row"><span class="muted fill" id="status"></span>'+btn('apply','check','Сохранить','Сохранить','primary')+'</div>'
  const row=(name,content)=>'<div class="line"><span>'+name+'</span>'+content+'</div>'
  const field=(k,name,t='text',ph='')=>row(name,'<input id="'+k+'" type="'+t+'" '+(t==='checkbox'?(state[k]?'checked':''):'value="'+esc(state[k])+'"')+' placeholder="'+esc(ph)+'">')
@@ -144,6 +144,8 @@ function settings(){
   const content={
    general:()=>field('launch','Запускать вместе с Windows','checkbox')+select('days','Хранить историю',[[1,'Сутки'],[7,'Неделю'],[30,'30 дней'],[90,'90 дней'],[0,'Всегда']])+'<p>История хранится на этом компьютере. При сохранении настроек и запуске старые файлы автоматически удаляются из истории. Отдельно сохранённые копии остаются.</p>',
    capture:()=>field('layers','Редактировать слои в истории','checkbox')+'<p>Для новых снимков с разметкой сохраняется исходная область до размытия и пикселизации. В буфер, файл и облако попадает только итоговое изображение.</p>'+field('copy','Копировать снимок в буфер','checkbox')+field('quick','Быстрый просмотр','checkbox')+select('seconds','Скрывать просмотр через',[[5,'5 секунд'],[10,'10 секунд'],[30,'30 секунд'],[0,'Вручную']])+select('delay','Таймер',[[3,'3 секунды'],[5,'5 секунд'],[10,'10 секунд']])+field('autoSave','Сохранять PNG в папку','checkbox')+row('Папка',btn('folder','folder',state.folder||'Выбрать',state.folder||'Выбрать','folder')),
+   navigation:()=>'<p>Выберите кнопки для панели запуска и меню захвата. Настройки всегда доступны из меню в трее.</p>'+
+    [...modes,...panelLinks].map(([key,icon,label])=>'<label class="line"><span class="row">'+ico(icon)+esc(label)+'</span><input type="checkbox" data-panel-action="'+key+'" '+(state.hiddenPanelActions.includes(key)?'':'checked')+'></label>').join(''),
    record:()=>row('Папка для GIF',btn('gifFolder','folder',state.gifFolder||'Изображения / Piklo',state.gifFolder||'Изображения / Piklo','folder'))+'<p>Кнопка «Сохранить GIF» сразу сохраняет файл. Для обрезки нажмите ножницы вместо остановки.</p>'+field('copyVideo','Копировать файл после экспорта','checkbox')+select('quality','Качество экспорта MP4',[[0,'Максимум · до 3840 px'],[1,'Соцсети · до 1920 px'],[2,'Веб · до 1280 px']])+'<p>Выберите звук и камеру перед началом записи. Перемещайте камеру мышью на миниатюре. Для остановки используйте Ctrl + Alt + F10 или кнопку на панели.</p>',
    keys:()=>'<p class="keyHelp">Нажмите сочетание или вставьте текст через Ctrl+V. Кнопка с клавиатурой включает запись, в том числе для Ctrl+V. Сохраните изменения внизу.</p>'+
     Object.entries(cfg.commands).map(([k,v])=>'<div class="keyRow"><label for="key-'+k+'">'+esc(v)+'</label><div class="row"><input type="text" autocomplete="off" spellcheck="false" id="key-'+k+'" aria-describedby="hint-'+k+'" data-key="'+k+'" value="'+esc(state.shortcuts[k])+'" placeholder="Не назначено">'+btn('listen-'+k,'keyboard','Записать сочетание для «'+v+'»')+btn('clear-'+k,'x','Очистить сочетание для «'+v+'»')+'</div><small id="hint-'+k+'" hidden></small></div>').join(''),
@@ -159,6 +161,11 @@ function settings(){
   $('section').innerHTML='<h2>'+tabs.find(t=>t[0]===id)[2]+'</h2>'+content[id]();icons()
   for(const input of all('section input,section select')){
    if(input.dataset.key)shortcutInput(input)
+   else if(input.dataset.panelAction)input.onchange=()=>{
+    const id=input.dataset.panelAction
+    state.hiddenPanelActions=state.hiddenPanelActions.filter(key=>key!==id)
+    if(!input.checked)state.hiddenPanelActions.push(id)
+   }
    else input.oninput=()=>state[input.id]=input.type==='checkbox'?input.checked:typeof cfg[input.id]==='number'?+input.value:input.value
   }
   $('section').scrollTop=0

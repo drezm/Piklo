@@ -1,10 +1,11 @@
 const tools=[
  ['move','mouse-pointer-2','Перемещение (V)'],['arrow','arrow-up-right','Стрелка (A)'],['rect','square','Прямоугольник (R)'],
  ['ellipse','circle','Эллипс (O)'],['text','type','Текст (T)'],['pen','pencil','Карандаш (P)'],
- ['pixel','grid-3x3','Пикселизация (B)'],['blur','droplets','Размытие'],['count','circle-dot','Нумерация (N)'],
+ ['pixel','pixel-mosaic','Пикселизация (B)'],['blur','droplets','Размытие'],['count','number-circle','Нумерация (N)'],
  ['mark','highlighter','Маркер (H)'],['lens','zoom-in','Лупа (L) · щёлкните или потяните от центра'],['crop','crop','Обрезать']
 ]
 const modes=[['area','scan','Область'],['full','monitor','Весь экран'],['window','app-window','Окно'],['scroll','arrow-down-to-line','Прокрутка'],['timer','timer','Таймер'],['ocr','scan-text','Текст'],['record','video','Запись']]
+const panelLinks=[['history','history','История'],['settings','settings','Настройки']]
 const colors=['#ff5147','#ffab16','#ffdc25','#3ad17b','#169bff','#c270ed','#ffffff','#101114']
 const sep='<span class="sep"></span>'
 function annotate(c,m,source=c){
@@ -57,14 +58,24 @@ function beauty(c,pad,radius,color,shadow){
 const island=markup=>'<div class="island">'+markup+'</div>'
 const toolbarGrip='<span class="grip" title="Перетащите панель">'+ico('grip-vertical')+'</span>'
 function captureBar(panel=false){
- const buttons=modes.map(([id,icon,label])=>btn(id,icon,label,id==='area'?label:'')).join('')
+ const visible=items=>items.filter(([id])=>!cfg.hiddenPanelActions?.includes(id))
+ const buttons=visible(modes).map(([id,icon,label])=>btn(id,icon,label,id==='area'?label:'')).join('')
+ const links=visible(panelLinks).map(item=>btn(...item)).join('')
  const ratio=panel?'':'<select id="ratio" title="Пропорции">'+options([['0','Свободно'],[1,'1 ∶ 1'],[4/3,'4 ∶ 3'],[16/9,'16 ∶ 9'],[-1,'1920 × 1080'],[-2,'Свой размер']],'0')+'</select>'
  return '<div class="bar modes">'+island(toolbarGrip+buttons)+
-  island(ratio+btn('history','history','История')+btn('settings','settings','Настройки')+(panel?btn('close','x','Закрыть панель'):btn('cancelCapture','x','Отменить захват')))+'</div>'
+  island(ratio+links+(panel?btn('close','x','Закрыть панель'):btn('cancelCapture','x','Отменить захват')))+'</div>'
 }
 function panel(){
- main.innerHTML=captureBar(true)
- icons()
+ function render(){
+  main.innerHTML=captureBar(true)
+  icons()
+ }
+ render()
+ window.capso.onAction(({hiddenPanelActions})=>{
+  if(!Array.isArray(hiddenPanelActions))return
+  cfg.hiddenPanelActions=hiddenPanelActions
+  render()
+ })
  listen(main,id=>{if(id!=='close')return call('open',id)})
 }
 function editorUI(cap){
@@ -109,8 +120,8 @@ async function editor(){
  const cap=type==='capture',img=await captureImage(),W=img.width,H=img.height,full={x:0,y:0,w:W,h:H}
  const {move,resize,hit,handles,inside,distance,label,stroke}=Objects
  const defaults={padding:0,radius:0,bg:'#5679ce',transparent:true,shadow:true}
- let sel=cap?null:full,marks=data.project?.marks||[],style={...defaults,...data.project?.style}
- let tool='move',mode=data.mode||'area',selected=-1,drag,pending,color=colors[0],size=4,ratio=0,manual=false,expanded=false,exporting=false
+ let sel=cap&&data.mode!=='full'?null:full,marks=data.project?.marks||[],style={...defaults,...data.project?.style}
+ let tool='move',mode=data.mode==='full'?'area':data.mode||'area',selected=-1,drag,pending,color=colors[0],size=4,ratio=0,manual=false,expanded=false,exporting=false
  const past=[],future=[]
  let magnification=2
  editorUI(cap)

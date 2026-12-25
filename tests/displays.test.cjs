@@ -35,7 +35,13 @@ function setup(other=left,allowPrewarm=false){
   isVisible(){return !!this.visible}
   isMinimized(){return false}
   getBounds(){return this.bounds}
-  focus(){}
+  showInactive(){this.show()}
+  focus(){
+   const previous=state.focused
+   state.focused=this
+   if(previous!==this)previous?.emit('blur')
+  }
+  isFocused(){return state.focused===this}
   isDestroyed(){return !!this.dead}
   destroy(){this.dead=true;this.emit('closed')}
   getContentBounds(){return this.bounds}
@@ -81,21 +87,36 @@ function setup(other=left,allowPrewarm=false){
  return Object.assign(state,api,{hotkey,invoke,loginWrites})
 }
 
-for(const other of [left,right])test('Ctrl+PrintScreen keeps the primary overlay separate from monitor '+other.id,async()=>{
- const app=setup(other)
- const old=app.prepare(other)
+const overlay=(app,d)=>[...app.views.values()].find(v=>v.type==='capture'&&!v.idle&&v.display.id===d.id).win
+async function paint(app){
+ for(const v of [...app.views.values()])if(v.type==='capture'&&!v.idle)await app.invoke(v.win,'painted')
+}
+
+test('Ctrl+PrintScreen opens three correctly scaled overlays and keeps capture open across focus changes',async()=>{
+ const app=setup()
+ app.displays.push(right)
+ const old=app.prepare(left)
  await app.hotkey()
- assert.ok(old.win.isDestroyed())
- assert.deepEqual(old.win.bounds,other.bounds)
- const win=app.windows.at(-1)
- assert.deepEqual(win.bounds,primary.bounds)
- assert.equal(win.options.fullscreenable,false)
- assert.deepEqual(app.requests,[{width:3840,height:2160}])
- const payload=await app.invoke(win,'init')
- assert.equal(payload.data.src,'frame-1')
- assert.deepEqual(payload.bounds,primary.bounds)
- await app.invoke(win,'painted')
- assert.deepEqual(app.shown,[win])
+ assert.equal(overlay(app,left),old.win)
+ assert.deepEqual(app.requests,[{width:3840,height:2160},{width:1920,height:1080},{width:2560,height:1440}])
+ for(const display of app.displays){
+  const win=overlay(app,display)
+  const {data,bounds}=await app.invoke(win,'init')
+  assert.equal(data.src,'frame-'+display.id)
+  assert.deepEqual(bounds,display.bounds)
+  assert.deepEqual(win.bounds,display.bounds)
+  assert.equal(win.options.fullscreenable,false)
+  await app.invoke(win,'painted')
+  if(display!==right)assert.deepEqual(app.shown,[])
+ }
+ assert.equal(app.shown.length,3)
+ assert.equal(app.focused,overlay(app,primary))
+ const secondary=overlay(app,right)
+ secondary.focus()
+ await new Promise(resolve=>setTimeout(resolve,100))
+ assert.ok(app.shown.every(win=>win.isVisible()&&!win.isDestroyed()))
+ await app.invoke(secondary,'close')
+ assert.ok(app.shown.every(win=>win.isDestroyed()))
  assert.deepEqual(app.errors,[])
 })
 
@@ -106,10 +127,21 @@ test('cursor is sampled at keydown, before closing quick access, with negative s
  app.views.set(77,{type:'quick',win:{isDestroyed:()=>false,destroy(){app.cursor=primary}}})
  await app.hotkey()
  assert.equal((await app.invoke(win,'init')).data.src,'frame-2')
- assert.deepEqual(app.requests,[{width:1920,height:1080}])
- await app.invoke(win,'painted')
- assert.deepEqual(app.shown,[win])
+ await paint(app)
+ assert.equal(app.focused,win)
  assert.deepEqual(win.bounds,left.bounds)
+})
+
+test('full-screen mode with several displays lets the user choose a monitor',async()=>{
+ const app=setup()
+ await app.start('full')
+ for(const display of app.displays){
+  const {data}=await app.invoke(overlay(app,display),'init')
+  assert.equal(data.mode,'full')
+  assert.equal(data.src,'frame-'+display.id)
+ }
+ await paint(app)
+ assert.equal(app.shown.length,2)
 })
 
 test('a stale display ID, empty desktop source or missing screen never falls back to another monitor',async()=>{
@@ -128,12 +160,12 @@ test('invalidate a cached window when only DPI changes, then use the new scale',
  app.invalidateOverlay()
  assert.ok(old.win.isDestroyed())
  await app.hotkey()
- assert.deepEqual(app.requests,[{width:3072,height:1728}])
- const win=app.windows.at(-1)
+ assert.deepEqual(app.requests,[{width:3840,height:2160},{width:3072,height:1728}])
+ const win=overlay(app,right)
  assert.equal((await app.invoke(win,'init')).data.src,'frame-3')
- await app.invoke(win,'painted')
+ await paint(app)
  assert.deepEqual(win.bounds,right.bounds)
- assert.deepEqual(app.shown,[win])
+ assert.equal(app.focused,win)
 })
 
 test('never reveal a resized, moved or disconnected overlay between IPC initialization and first paint',async()=>{
@@ -145,8 +177,8 @@ test('never reveal a resized, moved or disconnected overlay between IPC initiali
   if(change==='unplug')app.displays=[left]
   if(change==='resize')win.bounds.width*=1.5
   if(change==='move')win.bounds={...left.bounds}
-  await app.invoke(win,'painted')
-  assert.ok(win.isDestroyed())
+  await paint(app)
+  assert.ok(app.windows.every(window=>window.isDestroyed()))
   assert.deepEqual(app.shown,[])
   assert.equal(app.errors.length,1)
  }
@@ -159,9 +191,9 @@ test('if Windows relocated a hidden overlay, replace it without moving it betwee
  await app.hotkey()
  assert.ok(win.isDestroyed())
  assert.deepEqual(win.bounds,left.bounds)
- const replacement=app.windows.at(-1)
- await app.invoke(replacement,'painted')
- assert.deepEqual(app.shown,[replacement])
+ const replacement=overlay(app,primary)
+ await paint(app)
+ assert.ok(app.shown.includes(replacement))
  assert.deepEqual(replacement.bounds,primary.bounds)
 })
 
@@ -178,9 +210,13 @@ test('idle panel fits the work area and starts capture only after an action',asy
  assert.equal(panel.isVisible(),false)
  const capture=app.windows.at(-1)
  assert.equal((await app.invoke(capture,'init')).data.mode,'area')
- await app.invoke(capture,'painted')
- capture.emit('blur')
+ await paint(app)
+ const active=app.focused
+ app.focused=null
+ active.emit('blur')
+ await new Promise(resolve=>setTimeout(resolve,100))
  assert.ok(capture.isDestroyed())
+ assert.equal(panel.isVisible(),false)
 })
 
 test('dragged panel reopens at its position and returns on-screen after display removal',()=>{
@@ -206,8 +242,8 @@ test('cancel capture restores the panel without closing the editor',async()=>{
  panel.emit('ready-to-show')
  const editor=app.windowFor('editor')
  await app.invoke(panel,'open','area')
- const capture=app.windows.at(-1)
- await app.invoke(capture,'painted')
+ const capture=overlay(app,left)
+ await paint(app)
  assert.equal(panel.isVisible(),false)
  await app.invoke(capture,'close')
  assert.ok(capture.isDestroyed())

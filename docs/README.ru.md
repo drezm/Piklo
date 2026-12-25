@@ -1,4 +1,4 @@
-# Piklo 0.3.5
+# Piklo 0.3.6
 
 [Скачать для Windows x64](https://github.com/drezm/Piklo/releases/latest/download/Piklo-x64.zip) · [История версий](https://github.com/drezm/Piklo/releases) · [English](../README.md)
 

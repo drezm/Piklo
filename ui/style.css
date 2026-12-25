@@ -156,7 +156,7 @@ p{color:var(--muted);line-height:1.5}
 .keyRow .row{gap:3px}
 .keyRow label{cursor:text}
 .keyRow input{width:100%;user-select:text;font-variant-numeric:tabular-nums;padding:6px 9px}
-.keyRow input:focus{border-color:#52a4ff;background:#1886ff1a}
+.keyRow input:focus{border-color:#ffffffa0;background:#ffffff16}
 .keyRow input[aria-invalid=true]{border-color:#ff9875}
 .keyRow small{grid-column:1/-1;color:#ffaf95}
 .keyRow button.icon{min-width:28px;padding:5px}
@@ -182,3 +182,25 @@ p{color:var(--muted);line-height:1.5}
 .panel .modes{padding:0;gap:4px;width:max-content;max-width:100%;justify-content:center;flex-wrap:wrap}
 .panel .island{background:#242d3b;box-shadow:inset 0 0 0 1px #ffffff38}
 .panel .grip{-webkit-app-region:drag;width:24px}
+
+.settings main{
+ --blue:#a8a8aa;
+ --muted:#c0c0c2;
+ background:radial-gradient(ellipse at 10% 0%,#55555780,transparent 65%),linear-gradient(145deg,#2c2c2e,#242426);
+}
+.settings header,.settings .toolbar{background:#ffffff08;border-color:#ffffff12}
+.settings .toolbar{border-top:1px solid #ffffff12;border-bottom:0}
+.settings aside{
+ margin:10px 0 10px 10px;border:1px solid #ffffff1a;border-radius:16px;
+ background:#ffffff0b;box-shadow:inset 0 1px #ffffff10;backdrop-filter:blur(20px);
+}
+.settings button svg,.settings .line svg{opacity:.68}
+.settings button:hover svg,.settings button.on svg,.settings button:focus-visible svg{opacity:1}
+.settings button.on,.settings button.on:hover:not(:disabled){background:#ffffff20;color:inherit}
+.settings button.primary,.settings button.primary:hover:not(:disabled){
+ background:#ffffff24;border-color:#ffffff2e;color:inherit;box-shadow:inset 0 1px #ffffff14;
+}
+.settings button:focus-visible,.settings :is(input,textarea,select):focus{border-color:#ffffffa0}
+.settings .line{background:#ffffff0d}
+.settings label.line{padding-block:7px;cursor:pointer}
+.settings label.line:hover{background:#ffffff16}

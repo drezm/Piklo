@@ -36,7 +36,7 @@ async function run(){
    setInterval(()=>{g.fillStyle='red';g.fillRect(20+Math.random()*180,50,5,12)},50)
    return c.captureStream(15)
   }
-  window.capso={onAction(){},drag(){},async call(cmd,p){
+  window.capso={onAction(fn){window.receiveAction=fn},drag(){},async call(cmd,p){
    window.calls.push([cmd,p])
    if(cmd==='init')return {type,data:{id,mode:'area',project,bitmap,src:type==='video'?new URL('../.runtime/checks/webtest.webm',location.href).href:src,sel:{x:50,y:50,w:500,h:300},W:1280,H:800},bounds:{width:1280,height:800},cfg:{version:'0.3.0',updateRepo:'',defaultRepo:'',checkUpdates:true,failed:[],commands:{area:'Выделить область',full:'Весь экран',window:'Окно',ocr:'Распознать текст',record:'Записать экран',scroll:'С прокруткой',timer:'Таймер',translate:'Перевести',history:'История',settings:'Настройки'},shortcuts:{area:'Ctrl+Alt+1'},delay:3,days:30,quality:1,lang:'',target:'RU'}}
    if(cmd==='history')return [{id,src,date:1797257403504}]
@@ -72,6 +72,12 @@ async function run(){
  await open('panel',452,44)
  assert.equal(await page.locator('.modes').isVisible(),true)
  assert.equal(await page.locator('.modes button.on').count(),0)
+ await page.evaluate(()=>window.receiveAction({hiddenPanelActions:['window','history']}))
+ assert.equal(await id('window').count(),0)
+ assert.equal(await id('history').count(),0)
+ assert.equal(await id('area').isVisible(),true)
+ assert.equal(await id('close').isVisible(),true)
+ await page.evaluate(()=>window.receiveAction({hiddenPanelActions:[]}))
  assert.equal(await page.locator('canvas').count(),0)
  assert.equal(await page.locator('.grip').evaluate(el=>getComputedStyle(el).webkitAppRegion),'drag')
  await click('area')
@@ -101,7 +107,16 @@ async function run(){
  await page.keyboard.press('Escape');assert.equal(await page.evaluate(()=>calls.at(-1)[0]),'close')
  await open('editor',1120,760)
  await click('pen');await drag(230,320,450,322);await click('text');await page.mouse.click(545,355);assert.equal(await page.evaluate(()=>document.activeElement.id),'labelInput');await page.keyboard.type('Test');await page.keyboard.press('Enter');await snap('edited')
- await open('settings',790,600);await require('./shortcut-ui.cjs')({page,click,assert,snap});for(const k of ['capture','record','keys','ocr','cloud','about'])await click(k)
+ await open('settings',790,600);await require('./shortcut-ui.cjs')({page,click,assert,snap})
+ await click('navigation')
+ await page.getByRole('checkbox',{name:'Окно',exact:true}).uncheck()
+ await click('general')
+ await click('navigation')
+ assert.equal(await page.getByRole('checkbox',{name:'Окно',exact:true}).isChecked(),false)
+ await click('apply')
+ await page.waitForFunction(()=>window.calls.some(([cmd,p])=>cmd==='config'&&p.hiddenPanelActions?.includes('window')))
+ await snap('navigation')
+ for(const k of ['capture','record','keys','ocr','cloud','about'])await click(k)
  await page.locator('.brand img').evaluate(e=>e.decode());await snap('about');await click('checkUpdates')
  assert.equal(await page.evaluate(()=>calls.at(-1)[0]),'checkUpdates')
  await click('apply');await open('history',1060,730)

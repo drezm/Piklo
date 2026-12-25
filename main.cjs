@@ -14,7 +14,9 @@ const root=app.getPath('userData'),lib=path.join(root,'History'),config=path.joi
 const edits=path.join(root,'Edits')
 const icon=path.join(__dirname,'assets/icon_256.png')
 const views=new Map(),commands={area:'Выделить область',full:'Весь экран',window:'Окно',ocr:'Распознать текст',record:'Записать экран',scroll:'С прокруткой',timer:'Таймер',translate:'Перевести',history:'История',settings:'Настройки'}
-const defaults={updateRepo:'',checkUpdates:true,layers:true,copy:true,quick:true,seconds:10,days:30,delay:3,lang:'',target:'RU',quality:1,gifFolder:'',copyVideo:false,launch:false,autoSave:false,folder:'',account:'',bucket:'',access:'',publicUrl:'',shortcuts:Object.fromEntries(Object.keys(commands).map((k,i)=>[k,i<9?'Ctrl+Alt+'+(i+1):'']))}
+const panelActions=Object.keys(commands).filter(k=>k!=='translate')
+const hiddenActions=value=>Array.isArray(value)?panelActions.filter(k=>value.includes(k)):[]
+const defaults={hiddenPanelActions:[],updateRepo:'',checkUpdates:true,layers:true,copy:true,quick:true,seconds:10,days:30,delay:3,lang:'',target:'RU',quality:1,gifFolder:'',copyVideo:false,launch:false,autoSave:false,folder:'',account:'',bucket:'',access:'',publicUrl:'',shortcuts:Object.fromEntries(Object.keys(commands).map((k,i)=>[k,i<9?'Ctrl+Alt+'+(i+1):'']))}
 let cfg={...defaults},tray,busy=false,failed=[],secrets={}
 const trayArg='--tray'
 const updatedArg='--updated-to='
@@ -108,7 +110,14 @@ function windowFor(type,data={},display=monitor()){
  if(type==='capture'){
   view.waiting=new Promise(resolve=>{view.activate=resolve})
   view.idle=true
-  win.on('blur',()=>{if(!view.idle&&win.isVisible())win.close()})
+  win.webContents.on('render-process-gone',()=>{if(!win.isDestroyed())win.destroy()})
+  win.on('blur',()=>{
+   const group=view.group
+   if(!group||group.paused||!win.isVisible())return
+   setTimeout(()=>{
+    if(group===captureGroup&&!group.paused&&!group.views.some(v=>!v.win.isDestroyed()&&v.win.isFocused()))endCapture(group)
+   },80)
+  })
  }
  if(type==='settings'){
   const resume=()=>shortcutCapture(false)
@@ -127,7 +136,7 @@ function windowFor(type,data={},display=monitor()){
   views.delete(id)
   if(type==='capture'){
    v.activate()
-   if(!v.idle&&!quitting)setTimeout(()=>{if(!quitting&&!find('capture'))prepare(monitor())},120)
+   if(v.group===captureGroup)endCapture(v.group,true)
   }
   if(type==='record'){
    globalShortcut.unregister('Ctrl+Alt+F10')
@@ -138,7 +147,11 @@ function windowFor(type,data={},display=monitor()){
  win.webContents.on('will-navigate',e=>e.preventDefault())
  if(['scroll','record','timer'].includes(type))win.setContentProtection(true)
  if(type!=='capture')win.once('ready-to-show',()=>{if(win.isDestroyed())return;type==='quick'?win.showInactive():win.show()})
- win.loadFile(path.join(__dirname,'ui/index.html')).catch(e=>{if(!win.isDestroyed())error(e)})
+ win.loadFile(path.join(__dirname,'ui/index.html')).catch(e=>{
+  if(win.isDestroyed())return
+  if(type==='capture')win.destroy()
+  error(e)
+ })
  return win
 }
 async function source(display,thumbnail=true){
@@ -154,16 +167,33 @@ async function shot(display){
  if(img.isEmpty())throw Error('Нет изображения с экрана.')
  return img.toDataURL()
 }
-let quitting=false
+let quitting=false,captureGroup=null
 function prepare(display){
- const cached=find('capture')
+ const cached=[...views.values()].find(v=>v.type==='capture'&&v.idle&&v.display.id===display.id)
  if(cached){
-  const view=views.get(cached.webContents.id)
-  if(!view.idle||sameDisplay(view.display,display)&&fitsDisplay(cached,display))return view
-  cached.destroy()
+  if(sameDisplay(cached.display,display)&&fitsDisplay(cached.win,display))return cached
+  cached.win.destroy()
  }
  const win=windowFor('capture',{},display)
  return views.get(win.webContents.id)
+}
+function endCapture(group,restore=false){
+ if(group!==captureGroup)return
+ captureGroup=null
+ for(const v of group.views)if(!v.win.isDestroyed())v.win.destroy()
+ if(restore&&!quitting&&group.panel&&!group.panel.isDestroyed())group.panel.show()
+ if(!quitting)setTimeout(()=>{if(!quitting&&!busy&&!captureGroup)prepare(monitor())},120)
+}
+function pauseCapture(v){
+ const windows=v.group?v.group.views.map(item=>item.win):[v.win]
+ if(v.group)v.group.paused=true
+ for(const win of windows)if(!win.isDestroyed())win.hide()
+ return ()=>{
+  if(v.win.isDestroyed())return
+  for(const win of windows)if(win!==v.win&&!win.isDestroyed())win.showInactive()
+  v.win.show()
+  if(v.group)v.group.paused=false
+ }
 }
 function keepPanelOnScreen(panel){
  const b=panel.getBounds(),{workArea:a}=screen.getDisplayMatching(b)
@@ -175,10 +205,8 @@ function keepPanelOnScreen(panel){
 function invalidateOverlay(){
  const panel=find('panel')
  if(panel)keepPanelOnScreen(panel)
- const win=find('capture')
- if(!win)return
- const v=views.get(win.webContents.id)
- if(v.idle&&!currentDisplay(v.display))win.destroy()
+ if(captureGroup&&captureGroup.views.some(v=>!currentDisplay(v.display)))endCapture(captureGroup,true)
+ for(const v of views.values())if(v.type==='capture'&&v.idle&&!currentDisplay(v.display))v.win.destroy()
 }
 function fitsDisplay(win,display){
  const rect=win.getContentBounds()
@@ -195,16 +223,18 @@ async function takeFrame(d){
  return {bitmap:{width,height,bytes}}
 }
 function openPanel(){
- const active=find('capture')
- if(active&&!views.get(active.webContents.id).idle)return active.focus()
+ if(captureGroup){
+  captureGroup.views.find(v=>v.display.id===monitor().id)?.win.focus()
+  return
+ }
  if(!busy)windowFor('panel')
 }
-async function start(mode='area'){
+async function start(mode='area',d=monitor()){
  if(['history','settings'].includes(mode))return windowFor(mode)
- const active=find('capture')
- if(busy||(active&&!views.get(active.webContents.id).idle))return
+ if(busy||captureGroup)return
  busy=true
- const d=monitor(),panel=find('panel'),fromPanel=panel?.isVisible()
+ const panel=find('panel'),fromPanel=panel?.isVisible()
+ const displays=screen.getAllDisplays()
  try{
   if(fromPanel)panel.hide()
   const quick=find('quick')
@@ -212,29 +242,24 @@ async function start(mode='area'){
   if(fromPanel||quick)await sleep(fromPanel?120:32)
   if(!currentDisplay(d))throw changedDisplay()
   if(mode==='window')windowFor('window',{},d)
-  else if(mode==='full')await finish((await source(d)).thumbnail.toPNG(),'done',d)
+  else if(mode==='full'&&displays.length===1)await finish((await source(d)).thumbnail.toPNG(),'done',d)
   else{
-   const v=prepare(d)
-   if(!fitsDisplay(v.win,d)){
-    if(screen.getDisplayMatching(v.win.getContentBounds()).id!==d.id){
-     v.win.destroy()
-     throw changedDisplay()
+   const frames=await Promise.all(displays.map(takeFrame))
+   if(displays.length!==screen.getAllDisplays().length||displays.some(display=>!currentDisplay(display)))throw changedDisplay()
+   const group={views:[],panel:fromPanel?panel:null,display:d}
+   captureGroup=group
+   try{
+    for(const [index,display] of displays.entries()){
+     const v=prepare(display)
+     group.views.push(v)
+     if(!fitsDisplay(v.win,display))throw changedDisplay()
+     Object.assign(v,{data:{...frames[index],mode},group,idle:false})
     }
-    v.win.setBounds(d.bounds)
-   }
-   const frame=await takeFrame(d)
-   if(v.win.isDestroyed()||!currentDisplay(d)||!fitsDisplay(v.win,d)){
-    if(!v.win.isDestroyed())v.win.destroy()
-    throw changedDisplay()
-   }
-   v.display=d
-   v.returnPanel=fromPanel?panel:null
-   v.data={...frame,mode}
-   v.idle=false
-   v.activate()
+    for(const v of group.views)v.activate()
+   }catch(e){endCapture(group,true);throw e}
   }
  }catch(e){
-  if(fromPanel&&!panel.isDestroyed())panel.show()
+  if(fromPanel&&!panel.isDestroyed()&&!panel.isVisible())panel.show()
   throw e
  }finally{busy=false}
 }
@@ -485,28 +510,33 @@ async function handle(v,cmd,p){
  case 'captureError':if(type==='capture'){
   win.destroy();error(new Error('Не удалось показать снимок. '+String(p).slice(0,240)))
  }break
- case 'painted':if(type==='capture'&&!v.idle){
-  if(!currentDisplay(d)||!fitsDisplay(win,d)){
-   win.destroy();error(changedDisplay());break
+ case 'painted':if(v.group===captureGroup&&captureGroup){
+  const group=v.group
+  if(v.painted)break
+  v.data={};v.painted=true
+  if(!group.views.every(item=>item.painted))break
+  if(group.views.some(item=>!currentDisplay(item.display)||!fitsDisplay(item.win,item.display))){
+   endCapture(group,true);error(changedDisplay());break
   }
-  v.data={};win.show();win.focus()
+  const active=group.views.find(item=>item.display.id===group.display.id)||group.views[0]
+  for(const item of group.views)if(item!==active)item.win.showInactive()
+  active.win.show();active.win.focus()
  }break
  case 'close':{
-  if(type==='capture'&&v.returnPanel){
-   const panel=v.returnPanel
-   win.once('closed',()=>{if(!panel.isDestroyed()&&!quitting)panel.show()})
-  }
-  win.close();break
+  if(v.group)endCapture(v.group,true)
+  else win.close()
+  break
  }
  case 'min':win.minimize();break
  case 'maximize':win.isMaximized()?win.unmaximize():win.maximize();break
  case 'ignore':win.setIgnoreMouseEvents(true);break
  case 'top':win.setAlwaysOnTop(p);break
  case 'open':if(Object.hasOwn(commands,p)){
-  if(type==='capture'||type==='window')win.destroy()
+  if(v.group)endCapture(v.group)
+  else if(type==='window')win.destroy()
   else if(type==='history'&&p!=='settings')win.minimize()
   if(type==='panel'&&['history','settings'].includes(p))win.hide()
-  await start(p)
+  await start(p,type==='capture'?d:undefined)
  }break
  case 'windows':return (await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:360,height:230}})).filter(s=>!s.name.includes('Piklo')&&!s.thumbnail.isEmpty()).map(s=>({id:s.id,name:s.name,img:s.thumbnail.toDataURL()}))
  case 'pick':{
@@ -516,15 +546,27 @@ async function handle(v,cmd,p){
   await finish(src.thumbnail.toDataURL(),'done',d);win.close();break
  }
  case 'finish':{
-  win.hide()
-  try{const result=await finish(p.src,p.op,d,p.project);if(result===false)win.show();else win.close()}
-  catch(e){win.show();throw e}break
+  if(v.group?.paused)break
+  const resume=pauseCapture(v)
+  try{
+   const result=await finish(p.src,p.op,d,p.project)
+   if(result===false)resume()
+   else if(v.group)endCapture(v.group)
+   else if(!win.isDestroyed())win.close()
+  }catch(e){resume();throw e}break
  }
  case 'mode':{
   if(!['record','scroll','timer'].includes(p.mode))break
-  win.hide();await sleep(220)
-  if(p.mode==='record'&&!find('record'))p.stopKey=registerStop()
-  windowFor(p.mode,p,d);win.close();break
+  if(v.group?.paused)break
+  const resume=pauseCapture(v)
+  try{
+   await sleep(220)
+   if(win.isDestroyed())break
+   if(p.mode==='record'&&!find('record'))p.stopKey=registerStop()
+   windowFor(p.mode,p,d)
+   if(v.group)endCapture(v.group)
+   else win.close()
+  }catch(e){resume();throw e}break
  }
  case 'shot':if(['scroll','timer'].includes(type)){win.hide();await sleep(160);try{return await shot(d)}finally{win.showInactive()}}break
  case 'action':return action(p.id,p.op,d)
@@ -549,6 +591,7 @@ async function handle(v,cmd,p){
    const next={...cfg,shortcuts},newSecrets={...secrets}
    for(const k of Object.keys(defaults))if(k!=='shortcuts'&&k in p)next[k]=p[k]
    for(const k of ['key','secret'])if(p[k]!==undefined)newSecrets[k]=p[k]
+   next.hiddenPanelActions=hiddenActions(next.hiddenPanelActions)
    next.updateRepo=updates.repository(next.updateRepo)
    const updateChanged=next.updateRepo!==cfg.updateRepo||next.checkUpdates!==cfg.checkUpdates
    const enc=Object.keys(newSecrets).length?safeStorage.encryptString(JSON.stringify(newSecrets)).toString('base64'):''
@@ -565,6 +608,7 @@ async function handle(v,cmd,p){
    const launchChanged=cfg.launch!==next.launch,daysChanged=cfg.days!==next.days
    if(updateChanged)available=null
    cfg=next;secrets=newSecrets;pending.commit()
+   find('panel')?.webContents.send('action',{hiddenPanelActions:cfg.hiddenPanelActions})
    if(updateChanged)checkRelease()
    syncLoginItem(!!cfg.launch,launchChanged)
    if(daysChanged){await prune();refresh()}
@@ -614,7 +658,7 @@ else{
   fs.mkdirSync(lib,{recursive:true})
   if(fs.existsSync(config)){
    const saved=JSON.parse(fs.readFileSync(config,'utf8'))
-   cfg={...defaults,...saved.cfg}
+   cfg={...defaults,...saved.cfg,hiddenPanelActions:hiddenActions(saved.cfg?.hiddenPanelActions)}
    if(saved.enc)try{secrets=JSON.parse(safeStorage.decryptString(Buffer.from(saved.enc,'base64')))}catch{error(new Error('Не удалось прочитать сохранённые ключи. Введите их заново.'))}
   }
   if(cfg.launch)try{syncLoginItem(true)}catch(e){console.warn('Cannot register Piklo at login',e.message)}
