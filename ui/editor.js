@@ -54,11 +54,23 @@ function beauty(c,pad,radius,color,shadow){
  if(shadow&&pad){g.shadowColor='#0007';g.shadowOffsetY=pad*.16;g.shadowBlur=pad*.55;g.fillStyle='#111';g.fill();g.shadowColor='transparent'}
  g.clip();g.drawImage(c,pad,pad);return out
 }
+const island=markup=>'<div class="island">'+markup+'</div>'
+const toolbarGrip='<span class="grip" title="Перетащите панель">'+ico('grip-vertical')+'</span>'
+function captureBar(panel=false){
+ const buttons=modes.map(([id,icon,label])=>btn(id,icon,label,id==='area'?label:'')).join('')
+ const ratio=panel?'':'<select id="ratio" title="Пропорции">'+options([['0','Свободно'],[1,'1 ∶ 1'],[4/3,'4 ∶ 3'],[16/9,'16 ∶ 9'],[-1,'1920 × 1080'],[-2,'Свой размер']],'0')+'</select>'
+ return '<div class="bar modes">'+island(toolbarGrip+buttons)+
+  island(ratio+btn('history','history','История')+btn('settings','settings','Настройки')+btn('closeAll','x','Закрыть все окна Piklo'))+'</div>'
+}
+function panel(){
+ main.innerHTML=captureBar(true)
+ icons()
+ listen(main,id=>id==='closeAll'?call('closeAll'):call('open',id))
+}
 function editorUI(cap){
- const group=s=>'<div class="island">'+s+'</div>'
- const grip=cap?'<span class="grip" title="Перетащите панель">'+ico('grip-vertical')+'</span>':''
- const modeBar='<div class="bar modes">'+group(grip+modes.map(([k,i,l])=>btn(k,i,l,k==='area'?l:'')).join(''))+
- group('<select id="ratio" title="Пропорции">'+options([['0','Свободно'],[1,'1 ∶ 1'],[4/3,'4 ∶ 3'],[16/9,'16 ∶ 9'],[-1,'1920 × 1080'],[-2,'Свой размер']],'0')+'</select>'+btn('history','history','История')+btn('settings','settings','Настройки')+btn('close','x','Отмена (Esc)'))+'</div>'
+ const group=island
+ const grip=cap?toolbarGrip:''
+ const modeBar=cap?captureBar():''
  const palette='<div class="row palette">'+colors.map((c,i)=>'<button data-id="c'+i+'" title="'+c+'" class="swatch" style="background:'+c+'"></button>').join('')+'</div>'
  const lens='<select id="lensZoom" title="Увеличение лупы" aria-label="Увеличение лупы" hidden>'+options([1.5,2,3,4,6,8].map(z=>[z,z+'×']),2)+'</select>'
  const style='<div class="island props">'+lens+'<button data-id="palette" title="Цвет" aria-label="Цвет" id="colorDot"><span></span></button><input id="size" type="range" min="1" max="24" value="4" title="Толщина или размер"><span id="editing" class="row">'+btn('rename','text-cursor-input','Изменить подпись или номер')+btn('remove','trash-2','Удалить (Delete)')+'</span></div>'
@@ -66,7 +78,7 @@ function editorUI(cap){
  const menu='<div id="morePanel" class="island popup" hidden><div id="order">'+extra+'</div>'+btn('pin','pin','Закрепить','Закрепить')+btn('ocrAction','scan-text','Распознать текст','Распознать текст')+btn('translate','languages','Перевести через DeepL','Перевести')+'</div>'
  const bar='<div id="tools" class="bar">'+group(grip+(cap?btn('expand','panel-top','Режимы захвата')+sep:'')+tools.map(t=>btn(...t)).join(''))+style+
  group(btn('undo','undo-2','Отменить (Ctrl+Z)')+btn('redo','redo-2','Повторить (Ctrl+Y)')+(cap?btn('edit','sparkles','Оформить в редакторе'):'')+btn('more','ellipsis','Ещё'))+
- group(btn('copy','copy','Копировать (Ctrl+C)')+btn('save','download','Сохранить (Ctrl+S)')+btn('done','check','Готово (Enter)','Готово','primary'))+'</div>'
+ group(btn('copy','copy','Копировать (Ctrl+C)')+btn('save','download','Сохранить (Ctrl+S)')+btn('done','check','Готово (Enter)','Готово','primary')+(cap?btn('closeAll','x','Закрыть все окна Piklo'):''))+'</div>'
  const panels=menu+'<div class="island popup" id="colorPanel" hidden>'+palette+'<input id="customColor" type="color" title="Другой цвет"></div>'
  const outline='<div id="outline" hidden><span></span>'+'<i></i>'.repeat(8)+'</div><div id="object" hidden>'+'<i></i>'.repeat(4)+'</div>'
  const sheet='<canvas id="screen"></canvas><canvas id="sketch"></canvas>'
@@ -98,7 +110,7 @@ async function editor(){
  const {move,resize,hit,handles,inside,distance,label,stroke}=Objects
  const defaults={padding:0,radius:0,bg:'#5679ce',transparent:true,shadow:true}
  let sel=cap?null:full,marks=data.project?.marks||[],style={...defaults,...data.project?.style}
- let tool='move',mode=cap?data.mode??null:'area',selected=-1,drag,pending,color=colors[0],size=4,ratio=0,manual=false,expanded=false,exporting=false
+ let tool='move',mode=data.mode||'area',selected=-1,drag,pending,color=colors[0],size=4,ratio=0,manual=false,expanded=false,exporting=false
  const past=[],future=[]
  let magnification=2
  editorUI(cap)
@@ -198,7 +210,6 @@ async function editor(){
   if(cap){
    $('#tools').hidden=!sel||expanded
    $('.modes').hidden=!!sel&&!expanded
-   $('#ratio').disabled=mode===null
    $('[data-id=done]').lastChild.textContent=({record:'Записать',timer:'Таймер',scroll:'Начать',ocr:'Распознать',translate:'Перевести'})[mode]||'Готово'
   }else{
    for(const [key,value] of Object.entries(style)){
@@ -305,7 +316,6 @@ async function editor(){
  }
  function handleAt(points,p){return points.findIndex(q=>distance(q,p)<=7*k)}
  function target(p){
-  if(mode===null)return {kind:'none',cursor:'default'}
   const m=selectedMark()
   if(m){
    const i=handleAt(handles(m,ctx),p)
@@ -324,7 +334,7 @@ async function editor(){
   return {kind:'mark',cursor:tool==='text'?'text':'crosshair'}
  }
  function begin(e){
-  if(e.button!==0||drag||exporting||mode===null)return
+  if(e.button!==0||drag||exporting)return
   $('#labelInput')?.blur();closeMenus()
   const a=point(e),info=e.shiftKey&&tool!=='move'&&inside(a,sel)?{kind:'mark'}:target(a),{kind,idx}=info
   const before=state()
@@ -419,7 +429,6 @@ async function editor(){
   expanded=false;manual=false;sync()
  }
  function preset(){
-  if(mode===null)return
   const value=+$('#ratio').value
   ratio=Math.max(0,value)
   $('#customSize')?.remove()
@@ -469,7 +478,7 @@ async function editor(){
  continuous($('#customColor'),v=>adjust({color:v}))
  if(!cap)for(const el of all('footer input'))continuous(el,v=>style={...style,[el.id]:v})
  async function finish(id){
-  if(exporting||mode===null)return
+  if(exporting)return
   if(!sel)sel=full
   if(id==='done'&&['timer','scroll','record'].includes(mode))return call('mode',{mode,sel,W,H})
   exporting=true
@@ -490,6 +499,7 @@ async function editor(){
    tool=id;choose(-1)
   }else if(/^c\d$/.test(id))return change(()=>adjust({color:colors[+id[1]]}))
   else if(id==='expand'){expanded=true;manual=false}
+  else if(id==='closeAll')return call('closeAll')
   else if(['history','settings','window'].includes(id))return call('open',id)
   else if(id==='undo'||id==='redo'){
    const [from,to]=id==='undo'?[past,future]:[future,past]
@@ -525,13 +535,13 @@ async function editor(){
    else return
    e.preventDefault();e.stopImmediatePropagation();sync();return
   }
-  if(drag||exporting||mode===null)return
+  if(drag||exporting)return
   if(e.ctrlKey||e.metaKey){
    const id={C:'copy',S:'save',Z:e.shiftKey?'redo':'undo',Y:'redo',A:'full',D:'duplicate'}[k]
    if(id){e.preventDefault();command(id)}
   }else if(k==='Tab'&&marks.length){
    e.preventDefault();tool='move';choose((selected<0?(e.shiftKey?marks.length-1:0):selected+(e.shiftKey?-1:1)+marks.length)%marks.length);sync()
-  }else if(k==='Enter'&&e.target.tagName!=='SELECT'){e.preventDefault();command('done')}
+  }else if(k==='Enter'&&!e.target.closest('button,select')){e.preventDefault();command('done')}
   else if(k==='R'&&cap&&!sel){const r=$('#ratio');r.selectedIndex=(r.selectedIndex+1)%5;preset()}
   else if(sel){
    if(['Delete','Backspace','F2'].includes(k)){e.preventDefault();command(k==='F2'?'rename':'remove');return}

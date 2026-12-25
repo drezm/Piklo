@@ -29,7 +29,12 @@ function setup(other=left){
    this.options=options
    this.webContents=Object.assign(new EventEmitter(),{id:state.windows.push(this),setWindowOpenHandler(){}})
   }
-  show(){assert.ok(!this.dead);state.shown.push(this)}
+  show(){assert.ok(!this.dead);this.visible=true;state.shown.push(this)}
+  hide(){this.visible=false}
+  close(){this.hide();this.destroy()}
+  isVisible(){return !!this.visible}
+  isMinimized(){return false}
+  getBounds(){return this.bounds}
   focus(){}
   isDestroyed(){return !!this.dead}
   destroy(){this.dead=true;this.emit('closed')}
@@ -46,7 +51,7 @@ function setup(other=left){
   },
   ipcMain:{handle:(_,fn)=>ipc=fn,on(){}},
   Menu:{buildFromTemplate:rows=>rows},globalShortcut:{register(key,fn){keys.set(key,fn);return true}},
-  dialog:{showErrorBox:(_,msg)=>state.errors.push(msg)},
+  dialog:{showErrorBox:(_,msg)=>state.errors.push(msg),async showMessageBox(){return {response:state.response??1}}},
   BrowserWindow:Window,
   screen:{
    getAllDisplays:()=>state.displays,
@@ -68,7 +73,7 @@ function setup(other=left){
   bind()
   const run=start
   start=(...args)=>state.pending=run(...args)
-  return {prepare,start,views,invalidateOverlay,syncLoginItem}
+  return {prepare,start,openPanel,views,invalidateOverlay,syncLoginItem,windowFor}
  `
  const api=vm.compileFunction(script,['require','__dirname','state','process'])(name=>name==='electron'?electron:fileRequire(name),path.dirname(main),state,{platform:'win32',execPath:'C:\\Program Files\\Piklo\\Piklo.exe'})
  const hotkey=()=>{keys.get('Ctrl+PrintScreen')();return state.pending}
@@ -160,15 +165,54 @@ test('if Windows relocated a hidden overlay, replace it without moving it betwee
  assert.deepEqual(replacement.bounds,primary.bounds)
 })
 
-test('opening the standard capture overlay leaves the mode unselected',async()=>{
+test('idle panel fits the work area and starts capture only after an action',async()=>{
  const app=setup()
- await app.start(null)
+ app.openPanel()
+ const panel=app.windows.at(-1)
+ panel.emit('ready-to-show')
+ assert.equal((await app.invoke(panel,'init')).type,'panel')
+ assert.deepEqual(app.requests,[])
+ assert.equal(panel.bounds.height,44)
+ assert.ok(panel.bounds.y+panel.bounds.height<primary.workArea.height)
+ await app.hotkey()
+ assert.equal(panel.isVisible(),false)
  const capture=app.windows.at(-1)
- const payload=await app.invoke(capture,'init')
- assert.equal(payload.type,'capture')
- assert.equal(payload.data.mode,null)
+ assert.equal((await app.invoke(capture,'init')).data.mode,'area')
  await app.invoke(capture,'painted')
- assert.deepEqual(app.shown,[capture])
+ capture.emit('blur')
+ assert.ok(capture.isDestroyed())
+})
+
+test('dragged panel reopens at its position and returns on-screen after display removal',()=>{
+ const app=setup()
+ app.cursor=left
+ app.openPanel()
+ const panel=app.windows.at(-1)
+ panel.emit('ready-to-show')
+ const moved={...panel.bounds,x:panel.bounds.x+50,y:panel.bounds.y-70}
+ panel.setBounds(moved)
+ app.openPanel()
+ assert.deepEqual(panel.bounds,moved)
+ app.displays=[primary]
+ app.invalidateOverlay()
+ assert.ok(panel.bounds.x>=primary.workArea.x)
+ assert.ok(panel.bounds.y>=primary.workArea.y)
+})
+
+test('close-all confirms unsaved work and preserves the idle overlay',async()=>{
+ const app=setup()
+ const idle=app.prepare(primary).win
+ app.openPanel()
+ const panel=app.windows.at(-1)
+ const editor=app.windowFor('editor')
+ await app.invoke(panel,'closeAll')
+ assert.equal(panel.isDestroyed(),false)
+ assert.equal(editor.isDestroyed(),false)
+ app.response=0
+ await app.invoke(panel,'closeAll')
+ assert.ok(panel.isDestroyed())
+ assert.ok(editor.isDestroyed())
+ assert.equal(idle.isDestroyed(),false)
 })
 
 test('saved Windows autostart registers the current executable in tray mode',()=>{

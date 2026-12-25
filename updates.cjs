@@ -5,6 +5,9 @@ const zlib=require('node:zlib')
 const {version}=require('./package.json')
 const signingKey=require('./channel.json').publicKey
 const asset='Piklo-update.bin'
+// The old updater accepts this path. The file is data and is never executed.
+const noticeFile='ui/update-notice.js'
+const noticeFor=version=>JSON.stringify(version)+'\n'
 function repository(value){
  const name=String(value||'').trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'')
  if(name&&!/^[a-z\d][a-z\d-]{0,38}\/[a-z\d_-][a-z\d_.-]{0,99}$/i.test(name))throw Error('Введите адрес репозитория github.com/владелец/проект')
@@ -50,6 +53,7 @@ function verify(data,next,key=signingKey){
  for(const [name,value] of Object.entries(files)){
   if(!/^(?:(?:main|preload|services|updates)\.cjs|package\.json|ocr\.ps1|ui\/[a-zA-Z0-9_-]+\.(?:js|css|html))$/.test(name)||typeof value!=='string')throw Error('Недопустимый файл в обновлении.')
  }
+ if(noticeFile in files&&files[noticeFile]!==noticeFor(next))throw Error('Неверная версия уведомления об обновлении.')
  return files
 }
 // Called only after user confirmation, with verified files. Write package.json last.
@@ -72,4 +76,12 @@ function install(files,root=__dirname){
   throw e
  }finally{for(const {tmp} of changes)if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
 }
-module.exports={asset,repository,newer,latest,verify,install}
+function consumeNotice(root=__dirname){
+ const file=path.join(root,noticeFile)
+ try{
+  if(fs.readFileSync(file,'utf8')!==noticeFor(version))return false
+  fs.unlinkSync(file)
+  return true
+ }catch(e){if(e.code==='ENOENT')return false;throw e}
+}
+module.exports={asset,noticeFile,noticeFor,repository,newer,latest,verify,install,consumeNotice}

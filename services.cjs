@@ -1,6 +1,8 @@
 const crypto=require('node:crypto')
 const {promisify}=require('node:util')
-const run=promisify(require('node:child_process').execFile)
+const {execFile,spawn}=require('node:child_process')
+const run=promisify(execFile)
+const {createInterface}=require('node:readline')
 const path=require('node:path')
 const fs=require('node:fs/promises')
 const {clamp}=require('./ui/core.js')
@@ -31,6 +33,141 @@ async function translate(key,text,target){
  return (await res.json()).translations[0].text
 }
 const ps=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe')
+// Only used when Windows refuses to register this specific configured shortcut.
+// The helper only reports the exact chord and exits when its stdin closes.
+const printScreenScript=String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class PikloPrintScreen {
+    const int WH_KEYBOARD_LL = 13;
+    const int VK_SNAPSHOT = 0x2C, VK_CONTROL = 0x11, VK_SHIFT = 0x10,
+        VK_MENU = 0x12, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+    const int WM_KEYDOWN = 0x100, WM_KEYUP = 0x101,
+        WM_SYSKEYDOWN = 0x104, WM_SYSKEYUP = 0x105, WM_QUIT = 0x12;
+    const int LLKHF_INJECTED = 0x10;
+    static volatile bool enabled;
+    static bool sawDown, held;
+    static readonly HookProc Filter = OnKey;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Message {
+        public IntPtr Window;
+        public uint Id;
+        public UIntPtr WParam;
+        public IntPtr LParam;
+        public uint Time;
+        public int X, Y;
+        public uint Private;
+    }
+
+    delegate IntPtr HookProc(int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr SetWindowsHookEx(int type, HookProc callback, IntPtr module, uint thread);
+    [DllImport("user32.dll")]
+    static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")]
+    static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")]
+    static extern bool PeekMessage(out Message message, IntPtr window, uint min, uint max, uint remove);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern int GetMessage(out Message message, IntPtr window, uint min, uint max);
+    [DllImport("user32.dll")]
+    static extern bool PostThreadMessage(uint thread, uint message, UIntPtr wParam, IntPtr lParam);
+    [DllImport("kernel32.dll")]
+    static extern uint GetCurrentThreadId();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr GetModuleHandle(string name);
+
+    static bool IsDown(int key) { return GetAsyncKeyState(key) < 0; }
+    static bool ExactChord() {
+        return IsDown(VK_CONTROL) && !IsDown(VK_SHIFT) && !IsDown(VK_MENU)
+            && !IsDown(VK_LWIN) && !IsDown(VK_RWIN);
+    }
+
+    static IntPtr OnKey(int code, IntPtr message, IntPtr data) {
+        if (code >= 0 && Marshal.ReadInt32(data) == VK_SNAPSHOT
+                && (Marshal.ReadInt32(data, 8) & LLKHF_INJECTED) == 0) {
+            long kind = message.ToInt64();
+            if (kind == WM_KEYUP || kind == WM_SYSKEYUP) {
+                bool wasHeld = held;
+                bool releaseOnlyChord = !sawDown && enabled && ExactChord();
+                sawDown = false;
+                held = false;
+                if (releaseOnlyChord) Console.WriteLine("pressed");
+                if (wasHeld || releaseOnlyChord) return new IntPtr(1);
+            } else if (kind == WM_KEYDOWN || kind == WM_SYSKEYDOWN) {
+                if (held) return new IntPtr(1);
+                if (!sawDown && enabled && ExactChord()) {
+                    sawDown = true;
+                    held = true;
+                    Console.WriteLine("pressed");
+                    return new IntPtr(1);
+                }
+                sawDown = true;
+            }
+        }
+        return CallNextHookEx(IntPtr.Zero, code, message, data);
+    }
+
+    public static void Run() {
+        uint thread = GetCurrentThreadId();
+        Message message;
+        PeekMessage(out message, IntPtr.Zero, 0, 0, 0); // Create the thread message queue.
+        IntPtr hook = SetWindowsHookEx(WH_KEYBOARD_LL, Filter, GetModuleHandle(null), 0);
+        if (hook == IntPtr.Zero) throw new Win32Exception();
+        try {
+            var input = new Thread(() => {
+                for (string line; (line = Console.ReadLine()) != null;) enabled = line == "enable";
+                enabled = false;
+                PostThreadMessage(thread, WM_QUIT, UIntPtr.Zero, IntPtr.Zero);
+            }) { IsBackground = true };
+            input.Start();
+            Console.WriteLine("ready");
+            while (GetMessage(out message, IntPtr.Zero, 0, 0) > 0) {}
+        } finally {
+            UnhookWindowsHookEx(hook);
+        }
+    }
+}
+'@
+[PikloPrintScreen]::Run()
+`
+function listenForPrintScreen(onPress,onClose){
+ return new Promise((resolve,reject)=>{
+  const command=Buffer.from(printScreenScript,'utf16le').toString('base64')
+  const child=spawn(ps,['-NoProfile','-NonInteractive','-EncodedCommand',command],{windowsHide:true,stdio:['pipe','pipe','ignore']})
+  const lines=createInterface({input:child.stdout})
+  let ready=false,closed=false
+  const timeout=setTimeout(shutdown,8000)
+  function shutdown(){
+   if(closed)return
+   closed=true
+   clearTimeout(timeout)
+   lines.close()
+   child.stdin.end()
+   child.kill()
+   if(ready)onClose()
+   else reject(Error('Не удалось запустить обработчик Ctrl+PrintScreen.'))
+  }
+  child.once('error',shutdown)
+  child.once('exit',shutdown)
+  child.stdin.on('error',shutdown)
+  lines.on('line',line=>{
+   if(line==='ready'&&!ready){
+    ready=true
+    clearTimeout(timeout)
+    resolve({enable:value=>{if(!closed)child.stdin.write(value?'enable\n':'disable\n')},close:shutdown})
+   }else if(line==='pressed'&&ready&&!closed)onPress()
+  })
+ })
+}
 async function powershell(code,env){
  return (await run(ps,['-NoProfile','-NonInteractive','-Command',code],{env:{...process.env,...env},windowsHide:true,timeout:45000,maxBuffer:8000000})).stdout
 }
@@ -66,4 +203,4 @@ async function encode(input,output,opt){
  try{await run(path.join(__dirname,'ffmpeg.exe'),encodeArgs(input,output,opt),{windowsHide:true})}
  catch(e){await fs.unlink(output).catch(()=>{});throw Error('Ошибка экспорта. '+(e.stderr||'Проверьте наличие ffmpeg.exe').slice(-400))}
 }
-module.exports={recognize,copyFile,upload,translate,encodeArgs,encode}
+module.exports={recognize,copyFile,upload,translate,encodeArgs,encode,listenForPrintScreen}

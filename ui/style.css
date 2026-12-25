@@ -177,3 +177,8 @@ p{color:var(--muted);line-height:1.5}
 .brand b{font-size:25px;letter-spacing:-.7px}
 .updateRow{margin:14px 0 24px;gap:14px;flex-wrap:wrap}
 .updateRow button{font-size:13px}
+
+.panel main{background:transparent;align-items:center;justify-content:center}
+.panel .modes{padding:0;gap:4px;width:max-content;max-width:100%;justify-content:center;flex-wrap:wrap}
+.panel .island{background:#242d3b;box-shadow:inset 0 0 0 1px #ffffff38}
+.panel .grip{-webkit-app-region:drag;width:24px}

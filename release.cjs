@@ -8,12 +8,13 @@ if(process.argv.includes('--init')){
  fs.writeFileSync(pem,privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600,flag:'wx'})
  fs.writeFileSync('channel.json',JSON.stringify({repository:'',publicKey:publicKey.export({type:'spki',format:'pem'})},null,2)+'\n',{flag:'wx'})
 }else{
- const {asset}=require('./updates.cjs')
+ const {asset,noticeFile,noticeFor}=require('./updates.cjs')
+ const {version}=require('./package.json')
  const names=['main.cjs','preload.cjs','services.cjs','updates.cjs','ocr.ps1','package.json',...fs.readdirSync('ui').filter(n=>/\.(js|html|css)$/.test(n)).map(n=>'ui/'+n)]
  const files=Object.fromEntries(names.map(n=>[n,fs.readFileSync(n,'utf8')]))
+ files[noticeFile]=noticeFor(version)
  const data=zlib.gzipSync(JSON.stringify(files),{level:9})
  const pkg=Buffer.concat([crypto.sign(null,data,fs.readFileSync(pem)),data])
- const {version}=require('./package.json')
  const key=require('./channel.json').publicKey
  if(!crypto.verify(null,data,key,pkg.subarray(0,64)))throw Error('Wrong signing key')
  fs.mkdirSync('dist',{recursive:true})

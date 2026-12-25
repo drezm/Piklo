@@ -77,27 +77,38 @@ async function prune(){
   }
  }
 }
+const panelSize=area=>[Math.min(452,area.width),area.width<452?84:44]
 function windowFor(type,data={},display=monitor()){
  const {workArea:a,bounds}=display
- if(['history','settings','record','scroll','quick'].includes(type)){
+ if(['panel','history','settings','record','scroll','quick'].includes(type)){
   const prev=find(type)
-  if(prev){if(type==='quick')prev.destroy();else{if(prev.isMinimized())prev.restore();prev.show();prev.focus();return prev}}
+  if(prev){
+   if(type==='quick')prev.destroy()
+   else{
+    if(type==='panel')keepPanelOnScreen(prev)
+    if(prev.isMinimized())prev.restore()
+    prev.show();prev.focus();return prev
+   }
+  }
  }
- const [w,h]=({settings:[790,600],history:[1060,730],quick:[410,226],record:[420,330],scroll:[360,114],pin:[data.w,data.h],ocr:[690,570],window:[860,560],timer:[170,100]})[type]||[1120,760]
+ const [w,h]=({panel:panelSize(a),settings:[790,600],history:[1060,730],quick:[410,226],record:[420,330],scroll:[360,114],pin:[data.w,data.h],ocr:[690,570],window:[860,560],timer:[170,100]})[type]||[1120,760]
  const width=Math.min(w,a.width),height=Math.min(h,a.height)
- const floating=['capture','quick','pin','record','timer','scroll'].includes(type)
+ const floating=['panel','capture','quick','pin','record','timer','scroll'].includes(type)
  const transparent=floating||type==='editor'
  // Create the hidden overlay on its own monitor in DIP. Never move a live HWND
  // between different DPIs, or use the physical bitmap size to position it.
  const pos=type==='capture'?{...bounds,thickFrame:false,fullscreenable:false,maximizable:false,movable:false}:{width,height,x:a.x+Math.round((a.width-width)/2),y:a.y+Math.round((a.height-height)/2)}
+ if(type==='panel')Object.assign(pos,{y:a.y+a.height-height-8,maximizable:false,fullscreenable:false})
  if(['quick','record','scroll'].includes(type))Object.assign(pos,{x:a.x+a.width-width-12,y:a.y+a.height-height-12})
- const win=new BrowserWindow({...pos,show:false,icon,title:'Piklo',frame:false,transparent,alwaysOnTop:floating,skipTaskbar:floating,resizable:!floating||type==='pin',minWidth:floating?80:540,minHeight:floating?50:360,backgroundColor:transparent?'#00000000':'#202124',hasShadow:!floating,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}})
+ const win=new BrowserWindow({...pos,show:false,icon,title:'Piklo',frame:false,transparent,alwaysOnTop:floating,skipTaskbar:floating,resizable:!floating||type==='pin',minWidth:floating?80:540,minHeight:type==='panel'?Math.min(height,44):floating?50:360,backgroundColor:transparent?'#00000000':'#202124',hasShadow:!floating,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}})
  const id=win.webContents.id
  const view={win,type,data,display}
  views.set(id,view)
+ if(type==='panel')win.on('moved',()=>keepPanelOnScreen(win))
  if(type==='capture'){
   view.waiting=new Promise(resolve=>{view.activate=resolve})
   view.idle=true
+  win.on('blur',()=>{if(!view.idle&&!view.closingAll&&win.isVisible())win.close()})
  }
  if(type==='settings'){
   const resume=()=>shortcutCapture(false)
@@ -154,7 +165,16 @@ function prepare(display){
  const win=windowFor('capture',{},display)
  return views.get(win.webContents.id)
 }
+function keepPanelOnScreen(panel){
+ const b=panel.getBounds(),{workArea:a}=screen.getDisplayMatching(b)
+ const [width,wantedHeight]=panelSize(a),height=Math.min(wantedHeight,a.height)
+ const x=Math.min(Math.max(b.x,a.x),a.x+a.width-width)
+ const y=Math.min(Math.max(b.y,a.y),a.y+a.height-height)
+ if(!sameRect(b,{x,y,width,height},1))panel.setBounds({x,y,width,height})
+}
 function invalidateOverlay(){
+ const panel=find('panel')
+ if(panel)keepPanelOnScreen(panel)
  const win=find('capture')
  if(!win)return
  const v=views.get(win.webContents.id)
@@ -174,19 +194,22 @@ async function takeFrame(d){
  if(bytes.length!==width*height*4)return {src:image.toDataURL()}
  return {bitmap:{width,height,bytes}}
 }
+function openPanel(){
+ const active=find('capture')
+ if(active&&!views.get(active.webContents.id).idle)return active.focus()
+ if(!busy)windowFor('panel')
+}
 async function start(mode='area'){
  if(['history','settings'].includes(mode))return windowFor(mode)
  const active=find('capture')
- if(busy)return
- if(active&&!views.get(active.webContents.id).idle){
-  if(mode===null&&active.isVisible())active.focus()
-  return
- }
+ if(busy||(active&&!views.get(active.webContents.id).idle))return
  busy=true
+ const d=monitor(),panel=find('panel'),fromPanel=panel?.isVisible()
  try{
-  const d=monitor()
+  if(fromPanel)panel.hide()
   const quick=find('quick')
-  if(quick){quick.destroy();await sleep(32)}
+  if(quick)quick.destroy()
+  if(fromPanel||quick)await sleep(fromPanel?120:32)
   if(!currentDisplay(d))throw changedDisplay()
   if(mode==='window')windowFor('window',{},d)
   else if(mode==='full')await finish((await source(d)).thumbnail.toPNG(),'done',d)
@@ -209,6 +232,9 @@ async function start(mode='area'){
    v.idle=false
    v.activate()
   }
+ }catch(e){
+  if(fromPanel&&!panel.isDestroyed())panel.show()
+  throw e
  }finally{busy=false}
 }
 async function exportVideo(input,opt){
@@ -303,49 +329,105 @@ async function finish(src,op,d,project=null){
  else if(op!=='copy'&&op!=='import')return action(id,op,d)
  return id
 }
-let activeKeys=new Map(),capturingKeys=false
+const printScreenShortcut='Ctrl+PrintScreen'
+let activeKeys=new Map(),capturingKeys=false,printScreenBinding,printScreenReleased=false,resumingShortcuts
+let savingSettings=false
+function dispatchShortcut(combo){
+ const action=activeKeys.get(combo)
+ if(action&&!capturingKeys)start(action).catch(error)
+}
+function registerShortcut(combo){
+ try{return globalShortcut.register(combo,()=>dispatchShortcut(combo))}
+ catch{return false}
+}
 function shortcutCapture(on){
- if(on===capturingKeys)return
+ if(on===capturingKeys)return resumingShortcuts
+ // Chromium silently loses a shortcut if Windows claims it during suspension.
+ // Re-register this chord through our usual conflict handling instead.
+ if(on&&process.platform==='win32'&&activeKeys.has(printScreenShortcut)&&!printScreenBinding){
+  globalShortcut.unregister(printScreenShortcut)
+  activeKeys.delete(printScreenShortcut)
+  printScreenReleased=true
+ }
  globalShortcut.setSuspended(on)
  capturingKeys=on
+ printScreenBinding?.enable(!on)
+ if(!on&&printScreenReleased){
+  printScreenReleased=false
+  bind()
+ }
+ return resumingShortcuts
 }
 // Keep existing registrations until Windows has accepted every new shortcut.
 // Dispatch through the current map so swapping two shortcuts never drops either.
 function prepareKeys(shortcuts,startup=false){
  const next=new Map(),added=[],unavailable=[],errors={}
- const rollback=()=>{for(const combo of added)globalShortcut.unregister(combo)}
+ let ready,fallback
+ const rollback=()=>{
+  for(const combo of added)globalShortcut.unregister(combo)
+  fallback?.close()
+ }
+ function unavailableKey(key,combo){
+  unavailable.push(combo)
+  if(!startup&&combo!==cfg.shortcuts[key])errors[key]=combo+' недоступно. Клавиши могут быть заняты Windows или другой программой.'
+ }
  for(const key of Object.keys(commands)){
   const combo=shortcuts[key]
   if(!combo)continue
-  let ok=activeKeys.has(combo)
-  if(!ok&&!next.has(combo)&&combo!=='Ctrl+Alt+F10'){
-   try{
-    ok=globalShortcut.register(combo,()=>{
-     const action=activeKeys.get(combo)
-     if(action&&!capturingKeys)start(action).catch(error)
-    })
-    if(ok)added.push(combo)
-   }catch{ok=false}
-  }
-  if(ok)next.set(combo,key)
-  else{
-   unavailable.push(combo)
-   if(!startup&&combo!==cfg.shortcuts[key])errors[key]=combo+' недоступно. Клавиши могут быть заняты Windows или другой программой.'
+  if(activeKeys.has(combo))next.set(combo,key)
+  else if(!next.has(combo)&&combo!=='Ctrl+Alt+F10'&&registerShortcut(combo)){
+   added.push(combo)
+   next.set(combo,key)
+  }else if(process.platform==='win32'&&combo===printScreenShortcut&&!ready){
+   ready=api.listenForPrintScreen(()=>dispatchShortcut(combo),()=>{
+    if(printScreenBinding!==fallback)return
+    printScreenBinding=null
+    activeKeys.delete(combo)
+    if(!quitting){failed=[...new Set([...failed,combo])];updateTray()}
+   }).then(binding=>{fallback=binding;next.set(combo,key)},()=>unavailableKey(key,combo))
+  }else{
+   unavailableKey(key,combo)
   }
  }
  function commit(){
-  for(const combo of activeKeys.keys())if(!next.has(combo))globalShortcut.unregister(combo)
+  for(const combo of activeKeys.keys())if(!next.has(combo)){
+   if(combo===printScreenShortcut&&printScreenBinding){
+    const binding=printScreenBinding
+    printScreenBinding=null
+    binding.close()
+   }else globalShortcut.unregister(combo)
+  }
   activeKeys=next;failed=unavailable
+  if(fallback){printScreenBinding=fallback;fallback.enable(!capturingKeys)}
   updateTray()
  }
- return {commit,rollback,errors}
+ return {commit,rollback,errors,ready}
 }
 function bind(){
+ if(resumingShortcuts)return resumingShortcuts
  cfg.shortcuts={...defaults.shortcuts,...cfg.shortcuts}
- prepareKeys(cfg.shortcuts,true).commit()
+ const pending=prepareKeys(cfg.shortcuts,true)
+ if(pending.ready){
+  resumingShortcuts=pending.ready.then(()=>quitting?pending.rollback():pending.commit()).finally(()=>{resumingShortcuts=null})
+  return resumingShortcuts
+ }
+ pending.commit()
+}
+function closeShortcuts(){
+ const binding=printScreenBinding
+ printScreenBinding=null
+ binding?.close()
+ globalShortcut.unregisterAll()
 }
 let available=null,checking=false,prompting=false
 const updateRepo=()=>cfg.updateRepo||channel.repository
+async function showUpdateSuccess(){
+ let installed=false
+ try{installed=updates.consumeNotice()}catch(e){console.warn('Cannot read update confirmation',e.message)}
+ if(installed||process.argv.includes(updatedArg+version)){
+  await dialog.showMessageBox({type:'info',title:'Piklo',message:'Piklo успешно обновлён до версии '+version+'.'})
+ }
+}
 async function checkRelease(manual=false){
  if(checking||prompting||(!manual&&(!cfg.checkUpdates||!updateRepo())))return
  checking=true
@@ -375,7 +457,7 @@ async function offerUpdate(){
    buttons:[release.files?'Обновить и перезапустить':'Открыть GitHub','Позже'],cancelId:1,defaultId:1})
   if(response!==0||release!==available)return
   if(!release.files)return await shell.openExternal(release.link)
-  if(busy||[...views.values()].some(v=>!v.idle&&!['history','settings','quick'].includes(v.type))){
+  if(busy||[...views.values()].some(v=>!v.idle&&!['panel','history','settings','quick'].includes(v.type))){
    throw Error('Сначала завершите запись, закройте редактор и закреплённые окна. Повторите обновление через меню в трее.')
   }
   updates.install(release.files)
@@ -409,11 +491,31 @@ async function handle(v,cmd,p){
   v.data={};win.show();win.focus()
  }break
  case 'close':win.close();break
+ case 'closeAll':{
+  if(!['panel','capture'].includes(type)||v.closingAll)break
+  const windows=[...views.values()].filter(item=>!item.idle)
+  if(windows.some(item=>['editor','record','scroll','video'].includes(item.type))){
+   v.closingAll=true
+   try{
+    const {response}=await dialog.showMessageBox(win,{type:'question',title:'Piklo',
+     message:'Закрыть все окна Piklo? Несохранённые изменения и записи будут потеряны.',
+     buttons:['Закрыть все окна','Отмена'],defaultId:1,cancelId:1})
+    if(response!==0)break
+   }finally{v.closingAll=false}
+  }
+  for(const item of windows)if(!item.win.isDestroyed())item.win.close()
+  break
+ }
  case 'min':win.minimize();break
  case 'maximize':win.isMaximized()?win.unmaximize():win.maximize();break
  case 'ignore':win.setIgnoreMouseEvents(true);break
  case 'top':win.setAlwaysOnTop(p);break
- case 'open':if(commands[p]){if(type==='capture'||type==='window')win.destroy();else if(type==='history'&&p!=='settings')win.minimize();await start(p)}break
+ case 'open':if(Object.hasOwn(commands,p)){
+  if(type==='capture'||type==='window')win.destroy()
+  else if(type==='history'&&p!=='settings')win.minimize()
+  if(type==='panel'&&['history','settings'].includes(p))win.hide()
+  await start(p)
+ }break
  case 'windows':return (await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:360,height:230}})).filter(s=>!s.name.includes('Piklo')&&!s.thumbnail.isEmpty()).map(s=>({id:s.id,name:s.name,img:s.thumbnail.toDataURL()}))
  case 'pick':{
   win.hide();await sleep(200)
@@ -440,37 +542,42 @@ async function handle(v,cmd,p){
  case 'history':return (await fsp.readdir(lib)).sort().reverse().flatMap(id=>{try{return [{id,src:url(id),date:Number(id.split('-')[0])}]}catch{return []}})
  case 'folder':{const r=await dialog.showOpenDialog(win,{properties:['openDirectory','createDirectory']});return r.filePaths[0]}
  case 'shortcutCapture':{
-  if(type==='settings')shortcutCapture(!!p&&win.isFocused())
+  if(type==='settings')await shortcutCapture(!!p&&win.isFocused())
   break
  }
  case 'checkUpdates':if(type==='settings')await checkRelease(true);break
  case 'config':{
   if(type!=='settings')break
-  shortcutCapture(false)
-  const {shortcuts,errors}=Shortcuts.validate({...cfg.shortcuts,...p.shortcuts},commands)
-  if(Object.keys(errors).length)return {shortcutErrors:errors}
-  const next={...cfg,shortcuts},newSecrets={...secrets}
-  for(const k of Object.keys(defaults))if(k!=='shortcuts'&&k in p)next[k]=p[k]
-  for(const k of ['key','secret'])if(p[k]!==undefined)newSecrets[k]=p[k]
-  next.updateRepo=updates.repository(next.updateRepo)
-  const updateChanged=next.updateRepo!==cfg.updateRepo||next.checkUpdates!==cfg.checkUpdates
-  const enc=Object.keys(newSecrets).length?safeStorage.encryptString(JSON.stringify(newSecrets)).toString('base64'):''
-  const pending=prepareKeys(shortcuts)
-  if(Object.keys(pending.errors).length){
-   pending.rollback()
-   return {shortcutErrors:pending.errors}
-  }
+  if(savingSettings)throw Error('Настройки уже сохраняются.')
+  savingSettings=true
   try{
-   fs.writeFileSync(config+'.tmp',JSON.stringify({cfg:next,enc}))
-   fs.renameSync(config+'.tmp',config)
-  }catch(e){pending.rollback();throw e}
-  const launchChanged=cfg.launch!==next.launch,daysChanged=cfg.days!==next.days
-  if(updateChanged)available=null
-  cfg=next;secrets=newSecrets;pending.commit()
-  if(updateChanged)checkRelease()
-  syncLoginItem(!!cfg.launch,launchChanged)
-  if(daysChanged){await prune();refresh()}
-  return settings()
+   await shortcutCapture(false)
+   const {shortcuts,errors}=Shortcuts.validate({...cfg.shortcuts,...p.shortcuts},commands)
+   if(Object.keys(errors).length)return {shortcutErrors:errors}
+   const next={...cfg,shortcuts},newSecrets={...secrets}
+   for(const k of Object.keys(defaults))if(k!=='shortcuts'&&k in p)next[k]=p[k]
+   for(const k of ['key','secret'])if(p[k]!==undefined)newSecrets[k]=p[k]
+   next.updateRepo=updates.repository(next.updateRepo)
+   const updateChanged=next.updateRepo!==cfg.updateRepo||next.checkUpdates!==cfg.checkUpdates
+   const enc=Object.keys(newSecrets).length?safeStorage.encryptString(JSON.stringify(newSecrets)).toString('base64'):''
+   const pending=prepareKeys(shortcuts)
+   if(pending.ready)await pending.ready
+   if(quitting||Object.keys(pending.errors).length){
+    pending.rollback()
+    return {shortcutErrors:pending.errors}
+   }
+   try{
+    fs.writeFileSync(config+'.tmp',JSON.stringify({cfg:next,enc}))
+    fs.renameSync(config+'.tmp',config)
+   }catch(e){pending.rollback();throw e}
+   const launchChanged=cfg.launch!==next.launch,daysChanged=cfg.days!==next.days
+   if(updateChanged)available=null
+   cfg=next;secrets=newSecrets;pending.commit()
+   if(updateChanged)checkRelease()
+   syncLoginItem(!!cfg.launch,launchChanged)
+   if(daysChanged){await prune();refresh()}
+   return settings()
+  }finally{savingSettings=false}
  }
  case 'import':if(type==='history')return finish(p,'import',d);break
  case 'pdf':{
@@ -506,11 +613,11 @@ ipcMain.on('drag',(e,id)=>{if(views.has(e.sender.id))e.sender.startDrag({file:fi
 if(!app.requestSingleInstanceLock())app.quit()
 else{
  app.on('second-instance',(_,argv)=>{
-  if(!argv.includes(trayArg))start(null).catch(error)
+  if(!argv.includes(trayArg))openPanel()
  })
  app.on('window-all-closed',()=>{})
  app.on('before-quit',()=>{quitting=true})
- app.on('will-quit',()=>globalShortcut.unregisterAll())
+ app.on('will-quit',closeShortcuts)
  app.whenReady().then(async()=>{
   fs.mkdirSync(lib,{recursive:true})
   if(fs.existsSync(config)){
@@ -529,16 +636,14 @@ else{
   Menu.setApplicationMenu(null)
   tray=new Tray(nativeImage.createFromPath(path.join(__dirname,'assets/icon_32.png')))
   tray.setToolTip('Piklo • Режимы захвата')
-  tray.on('click',()=>start(null).catch(error))
+  tray.on('click',openPanel)
   for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,invalidateOverlay)
   tray.on('balloon-click',offerUpdate)
   setTimeout(()=>checkRelease(),12000).unref()
   setInterval(()=>checkRelease(),6*60*60*1000).unref()
-  bind();prepare(monitor())
-  if(!process.argv.includes(trayArg))await start(null)
+  await bind();prepare(monitor())
+  if(!process.argv.includes(trayArg))openPanel()
   await prune()
-  if(process.argv.includes(updatedArg+version)){
-   await dialog.showMessageBox({type:'info',title:'Piklo',message:'Piklo успешно обновлён до версии '+version+'.'})
-  }
+  await showUpdateSuccess()
  }).catch(error)
 }
