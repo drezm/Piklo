@@ -31,8 +31,6 @@ function setup(other=left){
   }
   show(){assert.ok(!this.dead);state.shown.push(this)}
   focus(){}
-  hide(){}
-  close(){this.destroy()}
   isDestroyed(){return !!this.dead}
   destroy(){this.dead=true;this.emit('closed')}
   getContentBounds(){return this.bounds}
@@ -70,7 +68,7 @@ function setup(other=left){
   bind()
   const run=start
   start=(...args)=>state.pending=run(...args)
-  return {prepare,start,views,invalidateOverlay,windowFor,syncLoginItem}
+  return {prepare,start,views,invalidateOverlay,syncLoginItem}
  `
  const api=vm.compileFunction(script,['require','__dirname','state','process'])(name=>name==='electron'?electron:fileRequire(name),path.dirname(main),state,{platform:'win32',execPath:'C:\\Program Files\\Piklo\\Piklo.exe'})
  const hotkey=()=>{keys.get('Ctrl+PrintScreen')();return state.pending}
@@ -162,18 +160,15 @@ test('if Windows relocated a hidden overlay, replace it without moving it betwee
  assert.deepEqual(replacement.bounds,primary.bounds)
 })
 
-for(const mode of ['area','record'])test('launcher captures the screen only after choosing '+mode,async()=>{
+test('opening the standard capture overlay leaves the mode unselected',async()=>{
  const app=setup()
- const launcher=app.windowFor('launcher')
- launcher.emit('ready-to-show')
- assert.equal((await app.invoke(launcher,'init')).type,'launcher')
- assert.deepEqual(app.requests,[])
-
- await app.invoke(launcher,'chooseCapture',mode)
- assert.ok(launcher.isDestroyed())
+ await app.start(null)
  const capture=app.windows.at(-1)
- assert.equal((await app.invoke(capture,'init')).data.mode,mode)
- assert.equal(app.requests.length,1)
+ const payload=await app.invoke(capture,'init')
+ assert.equal(payload.type,'capture')
+ assert.equal(payload.data.mode,null)
+ await app.invoke(capture,'painted')
+ assert.deepEqual(app.shown,[capture])
 })
 
 test('saved Windows autostart registers the current executable in tray mode',()=>{

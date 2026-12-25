@@ -98,7 +98,7 @@ async function editor(){
  const {move,resize,hit,handles,inside,distance,label,stroke}=Objects
  const defaults={padding:0,radius:0,bg:'#5679ce',transparent:true,shadow:true}
  let sel=cap?null:full,marks=data.project?.marks||[],style={...defaults,...data.project?.style}
- let tool='move',mode=data.mode||'area',selected=-1,drag,pending,color=colors[0],size=4,ratio=0,manual=false,expanded=false,exporting=false
+ let tool='move',mode=cap?data.mode??null:'area',selected=-1,drag,pending,color=colors[0],size=4,ratio=0,manual=false,expanded=false,exporting=false
  const past=[],future=[]
  let magnification=2
  editorUI(cap)
@@ -198,6 +198,7 @@ async function editor(){
   if(cap){
    $('#tools').hidden=!sel||expanded
    $('.modes').hidden=!!sel&&!expanded
+   $('#ratio').disabled=mode===null
    $('[data-id=done]').lastChild.textContent=({record:'Записать',timer:'Таймер',scroll:'Начать',ocr:'Распознать',translate:'Перевести'})[mode]||'Готово'
   }else{
    for(const [key,value] of Object.entries(style)){
@@ -304,6 +305,7 @@ async function editor(){
  }
  function handleAt(points,p){return points.findIndex(q=>distance(q,p)<=7*k)}
  function target(p){
+  if(mode===null)return {kind:'none',cursor:'default'}
   const m=selectedMark()
   if(m){
    const i=handleAt(handles(m,ctx),p)
@@ -322,7 +324,7 @@ async function editor(){
   return {kind:'mark',cursor:tool==='text'?'text':'crosshair'}
  }
  function begin(e){
-  if(e.button!==0||drag||exporting)return
+  if(e.button!==0||drag||exporting||mode===null)return
   $('#labelInput')?.blur();closeMenus()
   const a=point(e),info=e.shiftKey&&tool!=='move'&&inside(a,sel)?{kind:'mark'}:target(a),{kind,idx}=info
   const before=state()
@@ -417,6 +419,7 @@ async function editor(){
   expanded=false;manual=false;sync()
  }
  function preset(){
+  if(mode===null)return
   const value=+$('#ratio').value
   ratio=Math.max(0,value)
   $('#customSize')?.remove()
@@ -466,7 +469,7 @@ async function editor(){
  continuous($('#customColor'),v=>adjust({color:v}))
  if(!cap)for(const el of all('footer input'))continuous(el,v=>style={...style,[el.id]:v})
  async function finish(id){
-  if(exporting)return
+  if(exporting||mode===null)return
   if(!sel)sel=full
   if(id==='done'&&['timer','scroll','record'].includes(mode))return call('mode',{mode,sel,W,H})
   exporting=true
@@ -522,7 +525,7 @@ async function editor(){
    else return
    e.preventDefault();e.stopImmediatePropagation();sync();return
   }
-  if(drag||exporting)return
+  if(drag||exporting||mode===null)return
   if(e.ctrlKey||e.metaKey){
    const id={C:'copy',S:'save',Z:e.shiftKey?'redo':'undo',Y:'redo',A:'full',D:'duplicate'}[k]
    if(id){e.preventDefault();command(id)}

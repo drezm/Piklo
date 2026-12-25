@@ -17,6 +17,8 @@ const views=new Map(),commands={area:'Выделить область',full:'В�
 const defaults={updateRepo:'',checkUpdates:true,layers:true,copy:true,quick:true,seconds:10,days:30,delay:3,lang:'',target:'RU',quality:1,gifFolder:'',copyVideo:false,launch:false,autoSave:false,folder:'',account:'',bucket:'',access:'',publicUrl:'',shortcuts:Object.fromEntries(Object.keys(commands).map((k,i)=>[k,i<9?'Ctrl+Alt+'+(i+1):'']))}
 let cfg={...defaults},tray,busy=false,failed=[],secrets={}
 const trayArg='--tray'
+const updatedArg='--updated-to='
+const version=require('./package.json').version
 function syncLoginItem(openAtLogin,force=false){
  if(process.platform!=='win32')return
  const item={path:process.execPath,args:[trayArg]}
@@ -77,12 +79,11 @@ async function prune(){
 }
 function windowFor(type,data={},display=monitor()){
  const {workArea:a,bounds}=display
- if(['launcher','history','settings','record','scroll','quick'].includes(type)){
+ if(['history','settings','record','scroll','quick'].includes(type)){
   const prev=find(type)
-  if(prev&&type==='launcher'&&views.get(prev.webContents.id).choosing)return prev
   if(prev){if(type==='quick')prev.destroy();else{if(prev.isMinimized())prev.restore();prev.show();prev.focus();return prev}}
  }
- const [w,h]=({launcher:[400,180],settings:[790,600],history:[1060,730],quick:[410,226],record:[420,330],scroll:[360,114],pin:[data.w,data.h],ocr:[690,570],window:[860,560],timer:[170,100]})[type]||[1120,760]
+ const [w,h]=({settings:[790,600],history:[1060,730],quick:[410,226],record:[420,330],scroll:[360,114],pin:[data.w,data.h],ocr:[690,570],window:[860,560],timer:[170,100]})[type]||[1120,760]
  const width=Math.min(w,a.width),height=Math.min(h,a.height)
  const floating=['capture','quick','pin','record','timer','scroll'].includes(type)
  const transparent=floating||type==='editor'
@@ -90,7 +91,7 @@ function windowFor(type,data={},display=monitor()){
  // between different DPIs, or use the physical bitmap size to position it.
  const pos=type==='capture'?{...bounds,thickFrame:false,fullscreenable:false,maximizable:false,movable:false}:{width,height,x:a.x+Math.round((a.width-width)/2),y:a.y+Math.round((a.height-height)/2)}
  if(['quick','record','scroll'].includes(type))Object.assign(pos,{x:a.x+a.width-width-12,y:a.y+a.height-height-12})
- const win=new BrowserWindow({...pos,show:false,icon,title:'Piklo',frame:false,transparent,alwaysOnTop:floating,skipTaskbar:floating,resizable:type!=='launcher'&&(!floating||type==='pin'),minWidth:floating?80:type==='launcher'?width:540,minHeight:floating?50:type==='launcher'?height:360,backgroundColor:transparent?'#00000000':'#202124',hasShadow:!floating,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}})
+ const win=new BrowserWindow({...pos,show:false,icon,title:'Piklo',frame:false,transparent,alwaysOnTop:floating,skipTaskbar:floating,resizable:!floating||type==='pin',minWidth:floating?80:540,minHeight:floating?50:360,backgroundColor:transparent?'#00000000':'#202124',hasShadow:!floating,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}})
  const id=win.webContents.id
  const view={win,type,data,display}
  views.set(id,view)
@@ -176,7 +177,11 @@ async function takeFrame(d){
 async function start(mode='area'){
  if(['history','settings'].includes(mode))return windowFor(mode)
  const active=find('capture')
- if(busy||(active&&!views.get(active.webContents.id).idle))return
+ if(busy)return
+ if(active&&!views.get(active.webContents.id).idle){
+  if(mode===null&&active.isVisible())active.focus()
+  return
+ }
  busy=true
  try{
   const d=monitor()
@@ -204,7 +209,6 @@ async function start(mode='area'){
    v.idle=false
    v.activate()
   }
-  return true
  }finally{busy=false}
 }
 async function exportVideo(input,opt){
@@ -375,7 +379,7 @@ async function offerUpdate(){
    throw Error('Сначала завершите запись, закройте редактор и закреплённые окна. Повторите обновление через меню в трее.')
   }
   updates.install(release.files)
-  app.relaunch({args:['--tray']});app.quit()
+  app.relaunch({args:[trayArg,updatedArg+release.next]});app.quit()
  }catch(e){error(e)}
  finally{prompting=false}
 }
@@ -384,7 +388,7 @@ function updateTray(){
 }
 function registerStop(){return globalShortcut.register('Ctrl+Alt+F10',()=>find('record')?.webContents.send('action','stop'))}
 function settings(){
- return {...cfg,version:require('./package.json').version,defaultRepo:channel.repository,commands,failed,hasKey:!!secrets.key,hasSecret:!!secrets.secret}
+ return {...cfg,version,defaultRepo:channel.repository,commands,failed,hasKey:!!secrets.key,hasSecret:!!secrets.secret}
 }
 async function handle(v,cmd,p){
  const {win,data,type,display:d}=v
@@ -409,19 +413,6 @@ async function handle(v,cmd,p){
  case 'maximize':win.isMaximized()?win.unmaximize():win.maximize();break
  case 'ignore':win.setIgnoreMouseEvents(true);break
  case 'top':win.setAlwaysOnTop(p);break
- case 'chooseCapture':{
-  if(type!=='launcher'||!['area','record'].includes(p)||v.choosing)break
-  v.choosing=true
-  win.hide()
-  try{
-   await sleep(220)
-   if(!win.isDestroyed()&&await start(p))win.close()
-  }finally{
-   v.choosing=false
-   if(!win.isDestroyed())win.show()
-  }
-  break
- }
  case 'open':if(commands[p]){if(type==='capture'||type==='window')win.destroy();else if(type==='history'&&p!=='settings')win.minimize();await start(p)}break
  case 'windows':return (await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:360,height:230}})).filter(s=>!s.name.includes('Piklo')&&!s.thumbnail.isEmpty()).map(s=>({id:s.id,name:s.name,img:s.thumbnail.toDataURL()}))
  case 'pick':{
@@ -515,7 +506,7 @@ ipcMain.on('drag',(e,id)=>{if(views.has(e.sender.id))e.sender.startDrag({file:fi
 if(!app.requestSingleInstanceLock())app.quit()
 else{
  app.on('second-instance',(_,argv)=>{
-  if(!argv.includes(trayArg))windowFor('launcher')
+  if(!argv.includes(trayArg))start(null).catch(error)
  })
  app.on('window-all-closed',()=>{})
  app.on('before-quit',()=>{quitting=true})
@@ -537,14 +528,17 @@ else{
   session.defaultSession.setPermissionRequestHandler((wc,perm,cb)=>cb(['media','display-capture'].includes(perm)&&views.get(wc?.id)?.type==='record'))
   Menu.setApplicationMenu(null)
   tray=new Tray(nativeImage.createFromPath(path.join(__dirname,'assets/icon_32.png')))
-  tray.setToolTip('Piklo • Скриншот или GIF')
-  tray.on('click',()=>windowFor('launcher'))
+  tray.setToolTip('Piklo • Режимы захвата')
+  tray.on('click',()=>start(null).catch(error))
   for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,invalidateOverlay)
   tray.on('balloon-click',offerUpdate)
   setTimeout(()=>checkRelease(),12000).unref()
   setInterval(()=>checkRelease(),6*60*60*1000).unref()
   bind();prepare(monitor())
-  if(!process.argv.includes(trayArg))windowFor('launcher')
+  if(!process.argv.includes(trayArg))await start(null)
   await prune()
+  if(process.argv.includes(updatedArg+version)){
+   await dialog.showMessageBox({type:'info',title:'Piklo',message:'Piklo успешно обновлён до версии '+version+'.'})
+  }
  }).catch(error)
 }

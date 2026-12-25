@@ -38,7 +38,7 @@ async function run(){
   }
   window.capso={onAction(){},drag(){},async call(cmd,p){
    window.calls.push([cmd,p])
-   if(cmd==='init')return {type,data:{id,mode:'area',project,bitmap,src:type==='video'?new URL('../.runtime/checks/webtest.webm',location.href).href:src,sel:{x:50,y:50,w:500,h:300},W:1280,H:800},bounds:{width:1280,height:800},cfg:{version:'0.3.0',updateRepo:'',defaultRepo:'',checkUpdates:true,failed:[],commands:{area:'Выделить область',full:'Весь экран',window:'Окно',ocr:'Распознать текст',record:'Записать экран',scroll:'С прокруткой',timer:'Таймер',translate:'Перевести',history:'История',settings:'Настройки'},shortcuts:{area:'Ctrl+Alt+1'},delay:3,days:30,quality:1,lang:'',target:'RU'}}
+   if(cmd==='init')return {type,data:{id,mode:location.search.includes('neutral')?null:'area',project,bitmap,src:type==='video'?new URL('../.runtime/checks/webtest.webm',location.href).href:src,sel:{x:50,y:50,w:500,h:300},W:1280,H:800},bounds:{width:1280,height:800},cfg:{version:'0.3.0',updateRepo:'',defaultRepo:'',checkUpdates:true,failed:[],commands:{area:'Выделить область',full:'Весь экран',window:'Окно',ocr:'Распознать текст',record:'Записать экран',scroll:'С прокруткой',timer:'Таймер',translate:'Перевести',history:'История',settings:'Настройки'},shortcuts:{area:'Ctrl+Alt+1'},delay:3,days:30,quality:1,lang:'',target:'RU'}}
    if(cmd==='history')return [{id,src,date:1797257403504}]
    if(cmd==='cursor')return {x:70,y:110}
    if(cmd==='import')return id
@@ -69,6 +69,17 @@ async function run(){
  await page.waitForSelector('#screen')
  await require('./responsiveness.cjs')(page)
  if(process.env.BENCH_ONLY)return
+ await open('capture',1280,800,'neutral')
+ assert.equal(await page.locator('.modes').isVisible(),true)
+ assert.equal(await page.locator('.modes button.on').count(),0)
+ await drag(910,565,255,140)
+ assert.equal(await page.locator('#outline').isVisible(),false)
+ await page.keyboard.press('Enter')
+ assert.equal(await page.evaluate(()=>window.calls.some(([cmd])=>cmd==='finish')),false)
+ await click('area')
+ assert.equal(await page.locator('.modes button.on').getAttribute('data-id'),'area')
+ await drag(910,565,255,140)
+ assert.equal(await page.locator('#outline').isVisible(),true)
  await open('capture',1280,800)
  await drag(910,565,255,140)
  await click('arrow');await drag(410,240,610,375)
