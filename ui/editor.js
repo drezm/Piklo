@@ -60,12 +60,12 @@ function captureBar(panel=false){
  const buttons=modes.map(([id,icon,label])=>btn(id,icon,label,id==='area'?label:'')).join('')
  const ratio=panel?'':'<select id="ratio" title="Пропорции">'+options([['0','Свободно'],[1,'1 ∶ 1'],[4/3,'4 ∶ 3'],[16/9,'16 ∶ 9'],[-1,'1920 × 1080'],[-2,'Свой размер']],'0')+'</select>'
  return '<div class="bar modes">'+island(toolbarGrip+buttons)+
-  island(ratio+btn('history','history','История')+btn('settings','settings','Настройки')+btn('closeAll','x','Закрыть все окна Piklo'))+'</div>'
+  island(ratio+btn('history','history','История')+btn('settings','settings','Настройки')+(panel?btn('close','x','Закрыть панель'):btn('cancelCapture','x','Отменить захват')))+'</div>'
 }
 function panel(){
  main.innerHTML=captureBar(true)
  icons()
- listen(main,id=>id==='closeAll'?call('closeAll'):call('open',id))
+ listen(main,id=>{if(id!=='close')return call('open',id)})
 }
 function editorUI(cap){
  const group=island
@@ -78,7 +78,7 @@ function editorUI(cap){
  const menu='<div id="morePanel" class="island popup" hidden><div id="order">'+extra+'</div>'+btn('pin','pin','Закрепить','Закрепить')+btn('ocrAction','scan-text','Распознать текст','Распознать текст')+btn('translate','languages','Перевести через DeepL','Перевести')+'</div>'
  const bar='<div id="tools" class="bar">'+group(grip+(cap?btn('expand','panel-top','Режимы захвата')+sep:'')+tools.map(t=>btn(...t)).join(''))+style+
  group(btn('undo','undo-2','Отменить (Ctrl+Z)')+btn('redo','redo-2','Повторить (Ctrl+Y)')+(cap?btn('edit','sparkles','Оформить в редакторе'):'')+btn('more','ellipsis','Ещё'))+
- group(btn('copy','copy','Копировать (Ctrl+C)')+btn('save','download','Сохранить (Ctrl+S)')+btn('done','check','Готово (Enter)','Готово','primary')+(cap?btn('closeAll','x','Закрыть все окна Piklo'):''))+'</div>'
+ group(btn('copy','copy','Копировать (Ctrl+C)')+btn('save','download','Сохранить (Ctrl+S)')+btn('done','check','Готово (Enter)','Готово','primary')+(cap?btn('cancelCapture','x','Отменить захват'):''))+'</div>'
  const panels=menu+'<div class="island popup" id="colorPanel" hidden>'+palette+'<input id="customColor" type="color" title="Другой цвет"></div>'
  const outline='<div id="outline" hidden><span></span>'+'<i></i>'.repeat(8)+'</div><div id="object" hidden>'+'<i></i>'.repeat(4)+'</div>'
  const sheet='<canvas id="screen"></canvas><canvas id="sketch"></canvas>'
@@ -499,7 +499,7 @@ async function editor(){
    tool=id;choose(-1)
   }else if(/^c\d$/.test(id))return change(()=>adjust({color:colors[+id[1]]}))
   else if(id==='expand'){expanded=true;manual=false}
-  else if(id==='closeAll')return call('closeAll')
+  else if(id==='cancelCapture')return call('close')
   else if(['history','settings','window'].includes(id))return call('open',id)
   else if(id==='undo'||id==='redo'){
    const [from,to]=id==='undo'?[past,future]:[future,past]

@@ -108,7 +108,7 @@ function windowFor(type,data={},display=monitor()){
  if(type==='capture'){
   view.waiting=new Promise(resolve=>{view.activate=resolve})
   view.idle=true
-  win.on('blur',()=>{if(!view.idle&&!view.closingAll&&win.isVisible())win.close()})
+  win.on('blur',()=>{if(!view.idle&&win.isVisible())win.close()})
  }
  if(type==='settings'){
   const resume=()=>shortcutCapture(false)
@@ -228,6 +228,7 @@ async function start(mode='area'){
     throw changedDisplay()
    }
    v.display=d
+   v.returnPanel=fromPanel?panel:null
    v.data={...frame,mode}
    v.idle=false
    v.activate()
@@ -490,21 +491,12 @@ async function handle(v,cmd,p){
   }
   v.data={};win.show();win.focus()
  }break
- case 'close':win.close();break
- case 'closeAll':{
-  if(!['panel','capture'].includes(type)||v.closingAll)break
-  const windows=[...views.values()].filter(item=>!item.idle)
-  if(windows.some(item=>['editor','record','scroll','video'].includes(item.type))){
-   v.closingAll=true
-   try{
-    const {response}=await dialog.showMessageBox(win,{type:'question',title:'Piklo',
-     message:'Закрыть все окна Piklo? Несохранённые изменения и записи будут потеряны.',
-     buttons:['Закрыть все окна','Отмена'],defaultId:1,cancelId:1})
-    if(response!==0)break
-   }finally{v.closingAll=false}
+ case 'close':{
+  if(type==='capture'&&v.returnPanel){
+   const panel=v.returnPanel
+   win.once('closed',()=>{if(!panel.isDestroyed()&&!quitting)panel.show()})
   }
-  for(const item of windows)if(!item.win.isDestroyed())item.win.close()
-  break
+  win.close();break
  }
  case 'min':win.minimize();break
  case 'maximize':win.isMaximized()?win.unmaximize():win.maximize();break

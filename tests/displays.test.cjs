@@ -15,8 +15,8 @@ function display(id,x,y,width,height,scaleFactor){
 const primary=display(1,0,0,2560,1440,1.5)
 const left=display(2,-1920,-200,1920,1080,1)
 const right=display(3,2560,130,2048,1152,1.25)
-function setup(other=left){
- const state={displays:[primary,other],cursor:primary,shown:[],errors:[],requests:[],windows:[]}
+function setup(other=left,allowPrewarm=false){
+ const state={displays:[primary,other],cursor:primary,shown:[],errors:[],requests:[],windows:[],allowPrewarm}
  const keys=new Map()
  const loginWrites=[]
  let loginItem
@@ -51,7 +51,7 @@ function setup(other=left){
   },
   ipcMain:{handle:(_,fn)=>ipc=fn,on(){}},
   Menu:{buildFromTemplate:rows=>rows},globalShortcut:{register(key,fn){keys.set(key,fn);return true}},
-  dialog:{showErrorBox:(_,msg)=>state.errors.push(msg),async showMessageBox(){return {response:state.response??1}}},
+  dialog:{showErrorBox:(_,msg)=>state.errors.push(msg)},
   BrowserWindow:Window,
   screen:{
    getAllDisplays:()=>state.displays,
@@ -67,7 +67,7 @@ function setup(other=left){
   }}
  }
  const script=fs.readFileSync(main,'utf8')+`
-  quitting=true // do not schedule another prewarm after test teardown
+  quitting=!state.allowPrewarm
   tray={setContextMenu(){}}
   cfg.shortcuts={...cfg.shortcuts,area:'Ctrl+PrintScreen'}
   bind()
@@ -199,20 +199,23 @@ test('dragged panel reopens at its position and returns on-screen after display 
  assert.ok(panel.bounds.y>=primary.workArea.y)
 })
 
-test('close-all confirms unsaved work and preserves the idle overlay',async()=>{
- const app=setup()
- const idle=app.prepare(primary).win
+test('cancel capture restores the panel without closing the editor',async()=>{
+ const app=setup(left,true)
  app.openPanel()
  const panel=app.windows.at(-1)
+ panel.emit('ready-to-show')
  const editor=app.windowFor('editor')
- await app.invoke(panel,'closeAll')
- assert.equal(panel.isDestroyed(),false)
+ await app.invoke(panel,'open','area')
+ const capture=app.windows.at(-1)
+ await app.invoke(capture,'painted')
+ assert.equal(panel.isVisible(),false)
+ await app.invoke(capture,'close')
+ assert.ok(capture.isDestroyed())
+ assert.ok(panel.isVisible())
  assert.equal(editor.isDestroyed(),false)
- app.response=0
- await app.invoke(panel,'closeAll')
+ await app.invoke(panel,'close')
  assert.ok(panel.isDestroyed())
- assert.ok(editor.isDestroyed())
- assert.equal(idle.isDestroyed(),false)
+ assert.equal(editor.isDestroyed(),false)
 })
 
 test('saved Windows autostart registers the current executable in tray mode',()=>{
