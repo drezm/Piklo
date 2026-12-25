@@ -16,6 +16,14 @@ const icon=path.join(__dirname,'assets/icon_256.png')
 const views=new Map(),commands={area:'Выделить область',full:'Весь экран',window:'Окно',ocr:'Распознать текст',record:'Записать экран',scroll:'С прокруткой',timer:'Таймер',translate:'Перевести',history:'История',settings:'Настройки'}
 const defaults={updateRepo:'',checkUpdates:true,layers:true,copy:true,quick:true,seconds:10,days:30,delay:3,lang:'',target:'RU',quality:1,gifFolder:'',copyVideo:false,launch:false,autoSave:false,folder:'',account:'',bucket:'',access:'',publicUrl:'',shortcuts:Object.fromEntries(Object.keys(commands).map((k,i)=>[k,i<9?'Ctrl+Alt+'+(i+1):'']))}
 let cfg={...defaults},tray,busy=false,failed=[],secrets={}
+const trayArg='--tray'
+function syncLoginItem(openAtLogin,force=false){
+ if(process.platform!=='win32')return
+ const item={path:process.execPath,args:[trayArg]}
+ if(force||app.getLoginItemSettings(item).openAtLogin!==openAtLogin){
+  app.setLoginItemSettings({...item,openAtLogin})
+ }
+}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 const monitor=()=>screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
 const sameRect=(a,b,tolerance=0)=>['x','y','width','height'].every(k=>Math.abs(a[k]-b[k])<=tolerance)
@@ -69,11 +77,12 @@ async function prune(){
 }
 function windowFor(type,data={},display=monitor()){
  const {workArea:a,bounds}=display
- if(['history','settings','record','scroll','quick'].includes(type)){
+ if(['launcher','history','settings','record','scroll','quick'].includes(type)){
   const prev=find(type)
+  if(prev&&type==='launcher'&&views.get(prev.webContents.id).choosing)return prev
   if(prev){if(type==='quick')prev.destroy();else{if(prev.isMinimized())prev.restore();prev.show();prev.focus();return prev}}
  }
- const [w,h]=({settings:[790,600],history:[1060,730],quick:[410,226],record:[420,330],scroll:[360,114],pin:[data.w,data.h],ocr:[690,570],window:[860,560],timer:[170,100]})[type]||[1120,760]
+ const [w,h]=({launcher:[400,180],settings:[790,600],history:[1060,730],quick:[410,226],record:[420,330],scroll:[360,114],pin:[data.w,data.h],ocr:[690,570],window:[860,560],timer:[170,100]})[type]||[1120,760]
  const width=Math.min(w,a.width),height=Math.min(h,a.height)
  const floating=['capture','quick','pin','record','timer','scroll'].includes(type)
  const transparent=floating||type==='editor'
@@ -81,7 +90,7 @@ function windowFor(type,data={},display=monitor()){
  // between different DPIs, or use the physical bitmap size to position it.
  const pos=type==='capture'?{...bounds,thickFrame:false,fullscreenable:false,maximizable:false,movable:false}:{width,height,x:a.x+Math.round((a.width-width)/2),y:a.y+Math.round((a.height-height)/2)}
  if(['quick','record','scroll'].includes(type))Object.assign(pos,{x:a.x+a.width-width-12,y:a.y+a.height-height-12})
- const win=new BrowserWindow({...pos,show:false,icon,title:'Piklo',frame:false,transparent,alwaysOnTop:floating,skipTaskbar:floating,resizable:!floating||type==='pin',minWidth:floating?80:540,minHeight:floating?50:360,backgroundColor:transparent?'#00000000':'#202124',hasShadow:!floating,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}})
+ const win=new BrowserWindow({...pos,show:false,icon,title:'Piklo',frame:false,transparent,alwaysOnTop:floating,skipTaskbar:floating,resizable:type!=='launcher'&&(!floating||type==='pin'),minWidth:floating?80:type==='launcher'?width:540,minHeight:floating?50:type==='launcher'?height:360,backgroundColor:transparent?'#00000000':'#202124',hasShadow:!floating,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,backgroundThrottling:false}})
  const id=win.webContents.id
  const view={win,type,data,display}
  views.set(id,view)
@@ -195,6 +204,7 @@ async function start(mode='area'){
    v.idle=false
    v.activate()
   }
+  return true
  }finally{busy=false}
 }
 async function exportVideo(input,opt){
@@ -399,6 +409,19 @@ async function handle(v,cmd,p){
  case 'maximize':win.isMaximized()?win.unmaximize():win.maximize();break
  case 'ignore':win.setIgnoreMouseEvents(true);break
  case 'top':win.setAlwaysOnTop(p);break
+ case 'chooseCapture':{
+  if(type!=='launcher'||!['area','record'].includes(p)||v.choosing)break
+  v.choosing=true
+  win.hide()
+  try{
+   await sleep(220)
+   if(!win.isDestroyed()&&await start(p))win.close()
+  }finally{
+   v.choosing=false
+   if(!win.isDestroyed())win.show()
+  }
+  break
+ }
  case 'open':if(commands[p]){if(type==='capture'||type==='window')win.destroy();else if(type==='history'&&p!=='settings')win.minimize();await start(p)}break
  case 'windows':return (await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:360,height:230}})).filter(s=>!s.name.includes('Piklo')&&!s.thumbnail.isEmpty()).map(s=>({id:s.id,name:s.name,img:s.thumbnail.toDataURL()}))
  case 'pick':{
@@ -454,7 +477,7 @@ async function handle(v,cmd,p){
   if(updateChanged)available=null
   cfg=next;secrets=newSecrets;pending.commit()
   if(updateChanged)checkRelease()
-  if(launchChanged)app.setLoginItemSettings({openAtLogin:!!cfg.launch,args:['--tray']})
+  syncLoginItem(!!cfg.launch,launchChanged)
   if(daysChanged){await prune();refresh()}
   return settings()
  }
@@ -491,7 +514,9 @@ ipcMain.handle('capso',(e,cmd,p)=>{const v=views.get(e.sender.id);if(v)return ha
 ipcMain.on('drag',(e,id)=>{if(views.has(e.sender.id))e.sender.startDrag({file:filename(id),icon:nativeImage.createFromPath(icon).resize({width:48})})})
 if(!app.requestSingleInstanceLock())app.quit()
 else{
- app.on('second-instance',()=>start().catch(error))
+ app.on('second-instance',(_,argv)=>{
+  if(!argv.includes(trayArg))windowFor('launcher')
+ })
  app.on('window-all-closed',()=>{})
  app.on('before-quit',()=>{quitting=true})
  app.on('will-quit',()=>globalShortcut.unregisterAll())
@@ -502,6 +527,7 @@ else{
    cfg={...defaults,...saved.cfg}
    if(saved.enc)try{secrets=JSON.parse(safeStorage.decryptString(Buffer.from(saved.enc,'base64')))}catch{error(new Error('Не удалось прочитать сохранённые ключи. Введите их заново.'))}
   }
+  if(cfg.launch)try{syncLoginItem(true)}catch(e){console.warn('Cannot register Piklo at login',e.message)}
   session.defaultSession.setDisplayMediaRequestHandler(async(req,callback)=>{
    const v=[...views.values()].find(v=>v.type==='record'&&v.win.webContents.mainFrame===req.frame)
    if(!v)return callback({})
@@ -512,13 +538,13 @@ else{
   Menu.setApplicationMenu(null)
   tray=new Tray(nativeImage.createFromPath(path.join(__dirname,'assets/icon_32.png')))
   tray.setToolTip('Piklo • Выделить область')
-  tray.on('click',()=>start().catch(error))
+  tray.on('click',()=>start('area').catch(error))
   for(const event of ['display-added','display-removed','display-metrics-changed'])screen.on(event,invalidateOverlay)
   tray.on('balloon-click',offerUpdate)
   setTimeout(()=>checkRelease(),12000).unref()
   setInterval(()=>checkRelease(),6*60*60*1000).unref()
   bind();prepare(monitor())
-  if(!process.argv.includes('--tray'))await start()
+  if(!process.argv.includes(trayArg))windowFor('launcher')
   await prune()
  }).catch(error)
 }

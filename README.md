@@ -26,7 +26,7 @@
 
 Piklo runs without an installer, terminal, Git, Node.js, or npm. If the folder has no `Piklo.exe`, check the archive name. GitHub’s **Code → Download ZIP** and **Source code** links contain only the project files.
 
-The interface is in Russian. Version 0.3.0 is unsigned and has not yet been tested on a physical Windows PC.
+The interface is in Russian. Version 0.3.1 is unsigned and has not yet been tested on a physical Windows PC.
 
 <p align="center">
   <img src="docs/images/annotate.png" width="100%" alt="Piklo's capture overlay with a magnifier and annotation tools on a sample screen">

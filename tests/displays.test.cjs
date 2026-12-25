@@ -18,6 +18,8 @@ const right=display(3,2560,130,2048,1152,1.25)
 function setup(other=left){
  const state={displays:[primary,other],cursor:primary,shown:[],errors:[],requests:[],windows:[]}
  const keys=new Map()
+ const loginWrites=[]
+ let loginItem
  let ipc
  class Window extends EventEmitter{
   constructor(options){
@@ -29,6 +31,8 @@ function setup(other=left){
   }
   show(){assert.ok(!this.dead);state.shown.push(this)}
   focus(){}
+  hide(){}
+  close(){this.destroy()}
   isDestroyed(){return !!this.dead}
   destroy(){this.dead=true;this.emit('closed')}
   getContentBounds(){return this.bounds}
@@ -37,7 +41,11 @@ function setup(other=left){
  }
  const at=({x,y})=>state.displays.find(({bounds:b})=>x>=b.x&&x<b.x+b.width&&y>=b.y&&y<b.y+b.height)
  const electron={
-  app:{getPath:()=>'.',requestSingleInstanceLock:()=>false,quit(){}},
+  app:{
+   getPath:()=>'.',requestSingleInstanceLock:()=>false,quit(){},
+   getLoginItemSettings:({path,args})=>({openAtLogin:!!(loginItem?.openAtLogin&&loginItem.path===path&&loginItem.args.join()===args.join())}),
+   setLoginItemSettings:item=>{loginItem=item;loginWrites.push(item)}
+  },
   ipcMain:{handle:(_,fn)=>ipc=fn,on(){}},
   Menu:{buildFromTemplate:rows=>rows},globalShortcut:{register(key,fn){keys.set(key,fn);return true}},
   dialog:{showErrorBox:(_,msg)=>state.errors.push(msg)},
@@ -62,12 +70,12 @@ function setup(other=left){
   bind()
   const run=start
   start=(...args)=>state.pending=run(...args)
-  return {prepare,start,views,invalidateOverlay}
+  return {prepare,start,views,invalidateOverlay,windowFor,syncLoginItem}
  `
- const api=vm.compileFunction(script,['require','__dirname','state'])(name=>name==='electron'?electron:fileRequire(name),path.dirname(main),state)
+ const api=vm.compileFunction(script,['require','__dirname','state','process'])(name=>name==='electron'?electron:fileRequire(name),path.dirname(main),state,{platform:'win32',execPath:'C:\\Program Files\\Piklo\\Piklo.exe'})
  const hotkey=()=>{keys.get('Ctrl+PrintScreen')();return state.pending}
- const invoke=(win,cmd)=>ipc({sender:win.webContents},cmd)
- return Object.assign(state,api,{hotkey,invoke})
+ const invoke=(win,cmd,p)=>ipc({sender:win.webContents},cmd,p)
+ return Object.assign(state,api,{hotkey,invoke,loginWrites})
 }
 
 for(const other of [left,right])test('Ctrl+PrintScreen keeps the primary overlay separate from monitor '+other.id,async()=>{
@@ -152,4 +160,27 @@ test('if Windows relocated a hidden overlay, replace it without moving it betwee
  await app.invoke(replacement,'painted')
  assert.deepEqual(app.shown,[replacement])
  assert.deepEqual(replacement.bounds,primary.bounds)
+})
+
+for(const mode of ['area','record'])test('launcher captures the screen only after choosing '+mode,async()=>{
+ const app=setup()
+ const launcher=app.windowFor('launcher')
+ launcher.emit('ready-to-show')
+ assert.equal((await app.invoke(launcher,'init')).type,'launcher')
+ assert.deepEqual(app.requests,[])
+
+ await app.invoke(launcher,'chooseCapture',mode)
+ assert.ok(launcher.isDestroyed())
+ const capture=app.windows.at(-1)
+ assert.equal((await app.invoke(capture,'init')).data.mode,mode)
+ assert.equal(app.requests.length,1)
+})
+
+test('saved Windows autostart registers the current executable in tray mode',()=>{
+ const app=setup()
+ app.syncLoginItem(true)
+ app.syncLoginItem(true)
+ app.syncLoginItem(false,true)
+ const item={path:'C:\\Program Files\\Piklo\\Piklo.exe',args:['--tray']}
+ assert.deepEqual(app.loginWrites,[{...item,openAtLogin:true},{...item,openAtLogin:false}])
 })
